@@ -6,7 +6,8 @@ VisionSIS is a new multi-institution student information system. Stack: Vue 3 + 
 
 1. `docs/superpowers/specs/2026-12-10-visionsis-architecture-design.md` is the approved design. It wins over anything else.
 2. `docs/superpowers/plans/` holds one build plan per phase. Work only from a plan.
-3. `docs/superpowers/specs/2026-12-10-visionsis-integrations-hub-design.md` is the integrations module design (later phases).
+3. `docs/CODE-RULES.md` holds the code rules: TypeScript everywhere, no `any`, types at every boundary, lint and naming. Read it before writing any code. It is enforced by CI.
+4. `docs/superpowers/specs/2026-12-10-visionsis-integrations-hub-design.md` is the integrations module design (later phases).
 
 ## How work is done
 
@@ -32,7 +33,8 @@ VisionSIS is a new multi-institution student information system. Stack: Vue 3 + 
 - Screens meet WCAG 2.1 AA: keyboard reachable, visible focus, labelled controls, sufficient contrast.
 - API paths start with `/api/v1`. Every route declares request and response classes. Errors use `{ error, message, fields? }`.
 - Tests use a real PostgreSQL through Testcontainers. No database mocks.
-- TypeScript strict. No `any` without a comment saying why.
+- TypeScript everywhere, strict, with no `any` at all. `tsconfig.base.json` at the root is the single source of compiler settings: extend it, never loosen it. Full rules in `docs/CODE-RULES.md`.
+- In Task 1, set up ESLint, Prettier, database type generation and the typed config object exactly as `docs/CODE-RULES.md` describes, so the rules are enforced from the first commit.
 
 ## Security and data
 
@@ -44,7 +46,7 @@ VisionSIS is a new multi-institution student information system. Stack: Vue 3 + 
 
 ## Local development
 
-- Needs Node (current LTS), pnpm through corepack, Docker running (Testcontainers), Git.
+- Needs Node (current LTS), pnpm (`npm install -g pnpm`), Docker running (Testcontainers), Git.
 - School addresses in tests look like `cci.test.local`. API tests only set the Host header. For browser tests, start Chromium with `--host-resolver-rules=MAP *.test.local 127.0.0.1` so no hosts-file edit is needed.
 - Use the latest stable version of each dependency at the time of the task and commit the lockfile.
 
