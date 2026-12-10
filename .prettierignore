@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+.superpowers
+.claude
+apps/api/src/platform/db/generated
+*.md
