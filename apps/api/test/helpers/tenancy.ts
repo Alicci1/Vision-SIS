@@ -53,6 +53,41 @@ export async function insertCampus(trx: Tx, input: CampusInput): Promise<void> {
   await trx.insertInto('platform.campus').values(buildCampus(input)).execute();
 }
 
+/** Creates a campus with the given name in its own tenant transaction and returns its id. */
+export async function createCampus(
+  tenantDb: TenantDb,
+  ctx: RequestContext,
+  name: string,
+): Promise<string> {
+  return tenantDb.run(ctx, async (trx) => {
+    const row = await trx
+      .insertInto('platform.campus')
+      .values(buildCampus({ institution_id: ctx.institutionId, name }))
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return row.id;
+  });
+}
+
+/** Renames one campus in its own tenant transaction. Throws when the campus is not visible. */
+export async function renameCampus(
+  tenantDb: TenantDb,
+  ctx: RequestContext,
+  id: string,
+  name: string,
+): Promise<void> {
+  await tenantDb.run(ctx, async (trx) => {
+    const result = await trx
+      .updateTable('platform.campus')
+      .set({ name })
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+    if (result.numUpdatedRows !== 1n) {
+      throw new Error('Campus not found');
+    }
+  });
+}
+
 /** Creates an institution through SystemDb, as the app role. */
 export async function seedInstitution(
   systemDb: SystemDb,

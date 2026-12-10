@@ -42,6 +42,23 @@ describe('database roles', () => {
     }
   });
 
+  it('lets the migrator create schemas and not the app role', async () => {
+    const db = await startTestDb();
+    try {
+      const { rows } = await query(
+        db.adminUrl,
+        `select rolname, has_database_privilege(rolname, current_database(), 'CREATE') as "createSchema"
+         from pg_roles where rolname in ('visionsis_app', 'visionsis_migrator') order by rolname`,
+      );
+      expect(rows).toEqual([
+        { rolname: 'visionsis_app', createSchema: false },
+        { rolname: 'visionsis_migrator', createSchema: true },
+      ]);
+    } finally {
+      await db.stop();
+    }
+  });
+
   it('removes dangerous attributes from roles that already existed', async () => {
     const container = await new PostgreSqlContainer('postgres:18-alpine').start();
     try {

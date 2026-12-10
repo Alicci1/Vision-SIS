@@ -20,6 +20,14 @@ create schema if not exists platform authorization visionsis_migrator;
 grant create on schema public to visionsis_migrator;
 grant usage on schema platform to visionsis_app;
 
+-- The migrator owns every application schema, so later migrations create them (audit in 0003).
+-- The database's name differs between environments, hence the dynamic statement.
+do $$
+begin
+  execute format('grant create on database %I to visionsis_migrator', current_database());
+end
+$$;
+
 create table platform.schema_migration (
   name text primary key,
   applied_at timestamptz not null default now()

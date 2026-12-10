@@ -9,6 +9,8 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
 
+export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
+
 export type Json = JsonValue;
 
 export type JsonArray = JsonValue[];
@@ -22,6 +24,19 @@ export type JsonPrimitive = boolean | number | string | null;
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
+
+export interface AuditChangeLog {
+  action: string;
+  actor: string;
+  at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  new_row: Json | null;
+  old_row: Json | null;
+  row_id: string;
+  seq: Generated<Int8>;
+  table_name: string;
+}
 
 export interface PlatformCampus {
   archived_at: Timestamp | null;
@@ -50,6 +65,7 @@ export interface PlatformSchemaMigration {
 }
 
 export interface DB {
+  "audit.change_log": AuditChangeLog;
   "platform.campus": PlatformCampus;
   "platform.institution": PlatformInstitution;
   "platform.schema_migration": PlatformSchemaMigration;
