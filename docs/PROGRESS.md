@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 1: Repository, tooling and checks (commit `812c69b`)
-- **Next task:** Phase 0, Task 2: Tenancy core and row security
+- **Last finished task:** Phase 0, Task 2: Tenancy core and row security (commit `cc9042b`)
+- **Next task:** Phase 0, Task 3: Audit capture and the table rules meta-test
 
 ## Phases
 
@@ -17,7 +17,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (1 of 16 tasks done) | |
+| 0 | Foundation | building (2 of 16 tasks done) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -64,6 +64,13 @@ Task 1:
 - Generated database types keep schema-qualified names for tables outside `public` (for example `platform.campus`). (`812c69b`)
 - The module-boundary check also covers `import type` and forbids circular imports. (`812c69b`)
 
+Task 2:
+
+- IDs are branded types (`InstitutionId`, `AccountId`) made only by a validating parse, so the request context does not take plain text as the plan showed. CODE-RULES section 4 requires branded IDs. (`cc9042b`)
+- `SystemDb.run` clears the institution and actor settings at the start of every run, so a connection left with a school setting cannot leak into system queries. A lint rule allows only the two database classes to touch those settings. (`cc9042b`)
+- The database factory requires an error handler. Every pooled connection reports a dropped connection once, whether idle or in use, and the process keeps running. (`cc9042b`)
+- Extra constraints the plan leaves open: a school's slug is a lowercase web-address label, currency is three capital letters, status is `active` or `suspended`, and JSON settings columns must hold objects. (`cc9042b`)
+
 ## Not verified
 
 - The CI workflow (`.github/workflows/ci.yml`) has not been seen running on GitHub yet; all checks pass locally.
@@ -77,3 +84,12 @@ Deferred small findings from Task 1 review, to be triaged in the Phase 0 whole-p
 - `pnpm migrate` does not load `.env`; the error from a failed migration does not name the file; no lock against two migrations running at once.
 - `pnpm test:e2e` is an empty placeholder until Task 16 replaces it with Playwright.
 - The CI workflow does not limit its token permissions.
+
+Deferred small findings from Task 2 review:
+
+- The app role can set its own `id` and `created_at` on insert; column-level grants would make database-generated IDs a rule, not a default.
+- Any tenant transaction can update any row of the global `platform.institution` table. Revisit with the operator tier (Task 10).
+- Nothing yet stops code importing the raw database pool directly; a boundary rule could limit it to `TenantDb` and `SystemDb`.
+- An institution ID written in capital letters is accepted without being lowercased.
+- Time zone and locale values are not checked against valid names.
+- The lint rule on the institution setting catches accidents only, not deliberately disguised code.

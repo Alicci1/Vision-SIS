@@ -106,7 +106,7 @@ it('applies migrations and connects as the app role', async () => {
 - Produces: `TenantDb.run<T>(ctx: RequestContext, fn: (trx: Tx) => Promise<T>): Promise<T>`. It opens a transaction and runs `select set_config('app.institution_id', $1, true), set_config('app.actor', $2, true)` before `fn`.
 - Produces: `SystemDb.run<T>(fn: (trx: Tx) => Promise<T>): Promise<T>` for global tables only.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('returns only the current institution rows', async () => {
@@ -128,11 +128,11 @@ it('does not leak the setting across pooled connections', async () => {
 });
 ```
 
-- [ ] **Step 2: Run.** `pnpm test:int tenancy` Expected: FAIL.
-- [ ] **Step 3: Write `0002_tenancy.sql`** with the two tables, the function, and `select platform.enable_tenant_table('platform.campus')`. Grant `visionsis_app` select, insert, update on both tables; no delete.
-- [ ] **Step 4: Implement `pool.ts`, `tenant-db.ts`, `system-db.ts`** with Kysely over `pg`. Settings are transaction-local (`set_config(..., true)`).
-- [ ] **Step 5: Run.** Expected: PASS.
-- [ ] **Step 6: Commit.** `feat: tenancy core with row security`
+- [x] **Step 2: Run.** `pnpm test:int tenancy` Expected: FAIL.
+- [x] **Step 3: Write `0002_tenancy.sql`** with the two tables, the function, and `select platform.enable_tenant_table('platform.campus')`. Grant `visionsis_app` select, insert, update on both tables; no delete.
+- [x] **Step 4: Implement `pool.ts`, `tenant-db.ts`, `system-db.ts`** with Kysely over `pg`. Settings are transaction-local (`set_config(..., true)`).
+- [x] **Step 5: Run.** Expected: PASS.
+- [x] **Step 6: Commit.** `feat: tenancy core with row security`
 
 ### Task 3: Audit capture and the table rules meta-test
 
