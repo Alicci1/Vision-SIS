@@ -35,7 +35,9 @@ From the build order in section 10 of the architecture design.
 
 ## Waiting on Ali
 
-Nothing is blocking the current work.
+| # | Question | Blocks |
+| --- | --- | --- |
+| 1 | The design (section 6.4) says every insert, update and archive on every table is audited. The Phase 0 plan audits only institution-owned tables, because its audit log requires an institution. Global tables are then not audited: sign-in accounts (email, password and multi-factor changes), institutions (name, status, branding), and later operator data. Should global tables also be audited, in a separate operator-only audit log readable by operator staff and never by schools? Recommended: yes, added in Task 5 when accounts arrive. | Nothing yet. Task 3 builds tenant audit as planned; the answer decides whether Task 5 adds a global audit log. |
 
 Known open decisions, not yet blocking (build around them, stop when reached):
 
