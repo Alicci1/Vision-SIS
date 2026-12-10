@@ -145,7 +145,7 @@ it('does not leak the setting across pooled connections', async () => {
 - Produces: trigger function `audit.capture()`; `platform.enable_tenant_table()` is extended to attach trigger `audit_capture` (after insert or update). Actor comes from `current_setting('app.actor', true)`; when empty the trigger raises `audit actor missing`.
 - Produces: `AuditService.history(ctx, tableName: string, rowId: string): Promise<AuditEntry[]>`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('records who changed what', async () => {
@@ -165,11 +165,11 @@ it.each(await tenantTables())('%s has forced row security and the audit trigger'
 });
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Write `0003_audit.sql`** and re-run `enable_tenant_table` on `platform.campus`.
-- [ ] **Step 4: Implement `AuditService.history`.**
-- [ ] **Step 5: Run.** Expected: PASS.
-- [ ] **Step 6: Commit.** `feat: database-level audit and table rules meta-test`
+- [x] **Step 2: Run.** Expected: FAIL.
+- [x] **Step 3: Write `0003_audit.sql`** and re-run `enable_tenant_table` on `platform.campus`.
+- [x] **Step 4: Implement `AuditService.history`.**
+- [x] **Step 5: Run.** Expected: PASS.
+- [x] **Step 6: Commit.** `feat: database-level audit and table rules meta-test`
 
 ### Task 4: Resolving the institution for a request
 
