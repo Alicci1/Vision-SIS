@@ -74,7 +74,7 @@ tools/                               migrate.ts, check scripts
 - Produces: `startTestDb(): Promise<{ url: string; stop(): Promise<void> }>` in `apps/api/test/helpers/db.ts`. It starts PostgreSQL in Testcontainers, runs all migrations, and returns a connection URL for role `visionsis_app`.
 - Produces: `pnpm migrate` (runs `tools/migrate.ts` against `DATABASE_URL_MIGRATOR`), `pnpm lint`, `pnpm typecheck`, `pnpm boundaries`, `pnpm test`, `pnpm test:int`, `pnpm test:e2e`.
 
-- [ ] **Step 1: Write the failing smoke test** in `apps/api/test/smoke.int.spec.ts`
+- [x] **Step 1: Write the failing smoke test** in `apps/api/test/smoke.int.spec.ts`
 
 ```ts
 it('applies migrations and connects as the app role', async () => {
@@ -85,13 +85,13 @@ it('applies migrations and connects as the app role', async () => {
 });
 ```
 
-- [ ] **Step 2: Run it.** `pnpm test:int` Expected: FAIL, `startTestDb` not defined.
-- [ ] **Step 3: Build the workspace.** pnpm workspaces for `apps/*` and `packages/*`; TypeScript strict; ESLint with `@intlify/eslint-plugin-vue-i18n` rule `no-raw-text` on `apps/web`; Vitest projects `unit` (`*.spec.ts`) and `int` (`*.int.spec.ts`).
-- [ ] **Step 4: Implement `tools/migrate.ts`.** Applies `apps/api/db/migrations/*.sql` in filename order inside one transaction each, recording names in `platform.schema_migration`. Migration `0001_roles.sql` creates schema `platform` and roles `visionsis_migrator` (owner) and `visionsis_app` (login, no `BYPASSRLS`, no table ownership).
-- [ ] **Step 5: Add `.dependency-cruiser.cjs`** with two forbidden rules: `src/modules/<a>/**` may import `src/modules/<b>/**` only via `src/modules/<b>/index.ts`; `src/platform/**` may not import `src/modules/**`.
-- [ ] **Step 6: Add `.github/workflows/ci.yml`** running lint, typecheck, boundaries, test, test:int, then (after Task 15 and 16) contracts:check and test:e2e.
-- [ ] **Step 7: Run all checks.** Expected: PASS.
-- [ ] **Step 8: Commit.** `chore: repository, tooling and checks`
+- [x] **Step 2: Run it.** `pnpm test:int` Expected: FAIL, `startTestDb` not defined.
+- [x] **Step 3: Build the workspace.** pnpm workspaces for `apps/*` and `packages/*`; TypeScript strict; ESLint with `@intlify/eslint-plugin-vue-i18n` rule `no-raw-text` on `apps/web`; Vitest projects `unit` (`*.spec.ts`) and `int` (`*.int.spec.ts`).
+- [x] **Step 4: Implement `tools/migrate.ts`.** Applies `apps/api/db/migrations/*.sql` in filename order inside one transaction each, recording names in `platform.schema_migration`. Migration `0001_roles.sql` creates schema `platform` and roles `visionsis_migrator` (owner) and `visionsis_app` (login, no `BYPASSRLS`, no table ownership).
+- [x] **Step 5: Add `.dependency-cruiser.cjs`** with two forbidden rules: `src/modules/<a>/**` may import `src/modules/<b>/**` only via `src/modules/<b>/index.ts`; `src/platform/**` may not import `src/modules/**`.
+- [x] **Step 6: Add `.github/workflows/ci.yml`** running lint, typecheck, boundaries, test, test:int, then (after Task 15 and 16) contracts:check and test:e2e.
+- [x] **Step 7: Run all checks.** Expected: PASS.
+- [x] **Step 8: Commit.** `chore: repository, tooling and checks`
 
 ### Task 2: Tenancy core and row security
 
