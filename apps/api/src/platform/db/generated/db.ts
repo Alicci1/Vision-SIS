@@ -9,7 +9,40 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
 
+export type Json = JsonValue;
+
+export type JsonArray = JsonValue[];
+
+export type JsonObject = {
+  [x: string]: JsonValue | undefined;
+};
+
+export type JsonPrimitive = boolean | number | string | null;
+
+export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
+
+export interface PlatformCampus {
+  archived_at: Timestamp | null;
+  custom_values: Generated<Json>;
+  id: Generated<string>;
+  institution_id: string;
+  name: string;
+  time_zone: string;
+}
+
+export interface PlatformInstitution {
+  branding: Generated<Json>;
+  created_at: Generated<Timestamp>;
+  currency: string;
+  id: Generated<string>;
+  locale: string;
+  name: string;
+  slug: string;
+  status: Generated<string>;
+  time_zone: string;
+}
 
 export interface PlatformSchemaMigration {
   applied_at: Generated<Timestamp>;
@@ -17,5 +50,7 @@ export interface PlatformSchemaMigration {
 }
 
 export interface DB {
+  "platform.campus": PlatformCampus;
+  "platform.institution": PlatformInstitution;
   "platform.schema_migration": PlatformSchemaMigration;
 }

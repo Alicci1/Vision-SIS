@@ -8,27 +8,35 @@ const APP_ROLE = 'visionsis_app';
 const APP_PASSWORD_BYTES = 24;
 
 export interface MigratedDb {
-  /** Superuser connection URL, for tooling that needs the whole schema. */
+  /** Superuser connection URL, for tooling and for tests that inspect the schema. It bypasses row security. */
   readonly adminUrl: string;
   stop(): Promise<void>;
 }
 
-export interface TestDb {
+export interface TestDb extends MigratedDb {
   /** Connection URL for role visionsis_app. */
   readonly url: string;
-  stop(): Promise<void>;
 }
 
 export interface QueryResult {
   readonly rows: Record<string, unknown>[];
 }
 
-/** Runs one statement on a fresh connection and returns its rows. */
-export async function query(url: string, sql: string): Promise<QueryResult> {
+/** Pool error handler for tests that expect none: rethrowing makes Vitest report the error and fail the run. */
+export function failOnPoolError(error: Error): never {
+  throw error;
+}
+
+/** Runs one statement, with optional bound parameters, on a fresh connection and returns its rows. */
+export async function query(
+  url: string,
+  sql: string,
+  params: readonly unknown[] = [],
+): Promise<QueryResult> {
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
-    const result = await client.query<Record<string, unknown>>(sql);
+    const result = await client.query<Record<string, unknown>>(sql, [...params]);
     return { rows: result.rows };
   } finally {
     await client.end();
@@ -65,6 +73,7 @@ export async function startTestDb(): Promise<TestDb> {
     url.password = password;
     return {
       url: url.toString(),
+      adminUrl: migrated.adminUrl,
       stop: async (): Promise<void> => {
         await migrated.stop();
       },

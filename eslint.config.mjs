@@ -10,6 +10,27 @@ import vueParser from 'vue-eslint-parser';
 const tsFiles = ['**/*.{ts,tsx,mts,cts}'];
 const sourceFiles = [...tsFiles, '**/*.vue'];
 
+const noEnum = {
+  selector: 'TSEnumDeclaration',
+  message: 'Use a string-literal union built from an as const list.',
+};
+
+// Row security reads these settings, so only TenantDb and SystemDb may write them.
+const TENANT_SETTING_PATTERN = '/set_config|app\\.institution_id|app\\.actor/i';
+const TENANT_SETTING_OWNERS = [
+  'apps/api/src/platform/db/tenant-db.ts',
+  'apps/api/src/platform/db/system-db.ts',
+];
+const tenantSettingMessage =
+  'Only TenantDb and SystemDb may use set_config or the tenant settings app.institution_id and app.actor.';
+const noTenantSettings = [
+  { selector: `Literal[value=${TENANT_SETTING_PATTERN}]`, message: tenantSettingMessage },
+  {
+    selector: `TemplateElement[value.raw=${TENANT_SETTING_PATTERN}]`,
+    message: tenantSettingMessage,
+  },
+];
+
 const strictRules = {
   '@typescript-eslint/no-explicit-any': 'error',
   '@typescript-eslint/no-unsafe-argument': 'error',
@@ -42,13 +63,7 @@ const strictRules = {
     { selector: 'function', format: ['camelCase', 'PascalCase'] },
   ],
   'no-console': 'error',
-  'no-restricted-syntax': [
-    'error',
-    {
-      selector: 'TSEnumDeclaration',
-      message: 'Use a string-literal union built from an as const list.',
-    },
-  ],
+  'no-restricted-syntax': ['error', noEnum, ...noTenantSettings],
   'no-restricted-imports': [
     'error',
     {
@@ -143,6 +158,10 @@ export default tseslint.config(
   {
     files: ['apps/api/src/config/config.ts'],
     rules: { 'no-restricted-properties': 'off', 'no-restricted-imports': 'off' },
+  },
+  {
+    files: TENANT_SETTING_OWNERS,
+    rules: { 'no-restricted-syntax': ['error', noEnum] },
   },
   {
     files: ['**/*.config.{ts,mts,cts}', 'apps/web/src/**/*.vue'],
