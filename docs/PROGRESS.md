@@ -11,6 +11,37 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Last finished task:** Phase 0, Task 5A: Global audit log (commit `be72c9b`)
 - **Next task:** Phase 0, Task 6: Encryption and per-institution keys
 
+## Carry into upcoming tasks
+
+Things an earlier task or review left for a later task. Hand each to that task's implementer.
+
+- **Task 6 (encryption):**
+  - `platform.institution_key` holds `institution_id`, so it is a school-owned table created through `platform.enable_tenant_table(t, secret_columns)` with an `id uuid` key, and `wrapped_key` declared secret.
+  - The key is created inside `TenantDb.run` with actor `system:crypto`.
+  - The migration takes the next free number, `0008`.
+- **Task 7 (multi-factor):**
+  - `mfa_secret_enc` is already declared secret on `platform.account`. The app role has no update on it yet, so Task 7 grants it.
+  - A multi-factor reset must call `AccountService.endAllSessions`.
+- **Task 10 (operator tier):**
+  - Store accounts with the same normalised email sign-in uses.
+  - Refuse a custom domain under the base domain.
+  - Brand `SupportGrantId`.
+  - Every writer, the superuser included, sets an actor.
+  - Operators read `audit.global_change_log`.
+- **Task 12 (events and jobs):**
+  - A cleanup job for `platform.sign_in_throttle`.
+  - Consider the per-address sign-in limit with it.
+- **Task 13 (files):** uploads need a reviewed, route-only exception to the JSON-only body rule.
+- **Task 14 (integrations):** declare `credentials_enc` secret on `platform.integration_connection`.
+- **Task 16 (web shell and CI):**
+  - The `__Host-vsid` cookie needs HTTPS in browser tests.
+  - Build the API in CI.
+  - Make Vue template `eslint-disable` comments carry a reason.
+  - Replace the empty `test:e2e` with Playwright.
+- **Whoever builds membership suspension:** end that account's sessions at that school.
+- **Whoever adds a password-change route:** add a password policy and a typed "account not found" error to `changePassword`.
+- **Hosting phase:** a load-balancer health route needs a reviewed exception to host resolution.
+
 ## Phases
 
 From the build order in section 10 of the architecture design.
