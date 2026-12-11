@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 5A: Global audit log (commit `be72c9b`)
-- **Next task:** Phase 0, Task 5B: Follow-ups to Task 5A (Ali's item 6), then Task 6: Encryption and per-institution keys
+- **Last finished task:** Phase 0, Task 5B: Follow-ups to Task 5A (commits `8e32615`, `2c6b6a5`, `98b6c01`)
+- **Next task:** Phase 0, Task 6: Encryption and per-institution keys
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -51,6 +51,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 4, institution from request host: `7cdf657`; unit 91 passed, 0 failed; int 101 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 5, accounts and local sign-in: `feb1edc`; unit 144 passed, 0 failed; int 173 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 5A, global audit log: `be72c9b`; unit 144 passed, 0 failed; int 233 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 5B, follow-ups to 5A: `8e32615` (test restored), `2c6b6a5` (test changed by decision), `98b6c01` (fix); unit 144 passed, 0 failed; int 247 passed, 0 failed; 1 review round (plus a separate review of the two changed tests).
 
 ## Blocked tasks
 
@@ -93,7 +94,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (6 of 17 tasks done; Task 5A added) | |
+| 0 | Foundation | building (7 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -170,10 +171,21 @@ After:
 expect(rows).toEqual([]);
 ```
 
-- Before, it proved that starting and ending a session were audited, with the account as the actor.
-- Now, it proves that starting and ending a session leave no audit entry, as Ali decided. The sign-in and the 204 sign-out still run first, so the writes it looks for really happened.
+- Before, it proved that starting and ending a session were audited, with the account as the actor. Through `revoked: false` and then `revoked: true`, it also proved that a session starts with `revoked_at` empty and that sign-out sets it.
+- After `be72c9b`, it proved only that starting and ending a session leave no audit entry. It no longer read the session row, so it would also have passed if sign-out stopped ending the session; other tests (`auth-local` "sign-out revokes the session", `audit-global` "writes no audit row for sessions…") still caught that.
+- Now, after Task 5B, its own commit restores the session-row checks: the row starts with `revoked_at` empty, sign-out sets it, and no audit entry is written.
 
-Review of whether either test is weaker: see the Task 5B line in "Task log".
+**Review (fresh Fable reviewer, Task 5B):**
+- Test 1: not weaker. The token check now covers every entry of both logs, and a probe confirmed it fails if session auditing returns.
+- Test 2: narrowly weaker. It had lost the start and end checks on the session row, which are restored in their own commit.
+- The fixture line `account_epoch: '0'`: not weaker.
+
+- **Task 5B: app-callable database functions get their own schema, `app_api`.**
+  - It holds only functions the app role may call: `end_account_sessions`, `change_account_password` and `set_account_status`. Each is one update statement, so each action makes one audit entry.
+  - The `platform` and `audit` schemas stay owner-only, and their existing test is unchanged.
+  - The app role can no longer update `session_epoch` or `password_hash` directly. It keeps direct update of `status` only because an existing test assertion needs it.
+  - Alternatives: put the functions in `platform` and add a grant exception to that test, which would weaken it; or two statements per action, giving two audit entries.
+  - Commit `98b6c01`.
 
 ## Waiting on Ali
 
@@ -348,3 +360,10 @@ Deferred small findings from Task 5A review:
 - Renaming a secret column needs its audit trigger dropped first, on purpose.
 - Some files are near or over 300 lines (`0007_global_audit.sql`, `audit-functions.int.spec.ts`, `audit-global.int.spec.ts`, `helpers/auth.ts`, `table-rules.int.spec.ts`); split on the next addition.
 - The app role may insert session rows directly with raw SQL (it must, to sign people in); only the application decides their values.
+
+Deferred small findings from Task 5B review:
+
+- The app role can still update an account's `status` directly with raw SQL. Disabling and then re-enabling that way does not end the account's sessions; going through `AccountService` does. An existing test assertion needs the direct update, so revoking it would mean changing that test. Proposed fix for the phase 0 hardening pass, changing no assertion: a database trigger that adds one to the session counter whenever status becomes `disabled`.
+- `app_api.change_account_password` accepts an empty (null) hash, which removes the password and ends sessions. `AccountService` never passes one; a one-line guard would refuse it.
+- No test covers bad arguments to the `app_api` functions; the table's own checks refuse them.
+- The counter-back test still accepts either refusal message for the app role. Newer tests pin `permission denied`; tightening it would need its own commit.

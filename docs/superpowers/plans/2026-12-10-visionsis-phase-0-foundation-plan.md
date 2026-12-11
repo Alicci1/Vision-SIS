@@ -312,14 +312,14 @@ Added at Ali's instruction (item 6 of his 2026-12-10 operating rules), before Ta
 - `changePassword` and `setStatus(…, 'disabled')` keep their effect in one transaction. Sign-in reads the hash, status and counter in one query, so it sees either all old or all new values.
 - This closes the Task 5A gap in which the app role could set the counter to any higher value.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - a direct `update platform.account set session_epoch = …` as the app role is refused;
   - the function adds exactly one, is audited with the caller's actor, and refuses a call with no actor;
   - every existing ending-sessions test still passes.
-- [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Write `0008_session_epoch_function.sql`** and use the function from `AccountService`.
-- [ ] **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `fix: change the session counter only through a database function`
+- [x] **Step 2: Run.** Expected: FAIL.
+- [x] **Step 3: Write `0008_session_epoch_function.sql`** and use the function from `AccountService`.
+- [x] **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `fix: change the session counter only through a database function`
 
 ### Task 6: Encryption and per-institution keys
 
