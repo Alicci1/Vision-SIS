@@ -3,7 +3,7 @@ import { inspect } from 'node:util';
 import type { Abstract, INestApplication, LoggerService, LogLevel, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule, configureApp } from '../../src/app.module';
-import { loadConfig, type AppConfig } from '../../src/config/config';
+import { loadConfig, type AppConfig, type EnvSource } from '../../src/config/config';
 import { ApiHttpAdapter } from '../../src/platform/http/api-http-adapter';
 import { randomMasterKeyText } from './master-key';
 import type { TestDb } from './db';
@@ -67,14 +67,15 @@ export class CollectingLogger implements LoggerService {
 
 /**
  * The API configuration for a test database: the app role for requests, the base domain test.local, and a new random
- * master key.
+ * master key. Variables given in extra are added, for a test that needs a setting such as OIDC_ALLOW_INSECURE_ISSUER.
  */
-export function testConfig(db: Pick<TestDb, 'url' | 'adminUrl'>): AppConfig {
+export function testConfig(db: Pick<TestDb, 'url' | 'adminUrl'>, extra: EnvSource = {}): AppConfig {
   return loadConfig({
     DATABASE_URL: db.url,
     DATABASE_URL_MIGRATOR: db.adminUrl,
     BASE_DOMAIN: TEST_BASE_DOMAIN,
     VISIONSIS_MASTER_KEY: randomMasterKeyText(),
+    ...extra,
   });
 }
 

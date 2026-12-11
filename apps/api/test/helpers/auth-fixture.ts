@@ -1,5 +1,6 @@
 import type { Type } from '@nestjs/common';
 import request from 'supertest';
+import type { EnvSource } from '../../src/config/config';
 import { AccountService } from '../../src/platform/auth/account.service';
 import { Argon2PasswordHasher, PasswordHasher } from '../../src/platform/auth/password-hasher';
 import { TotpChecker } from '../../src/platform/auth/totp-checker';
@@ -30,6 +31,8 @@ export interface AuthFixture {
   readonly tenantDb: TenantDb;
   /** SystemDb over the superuser connection, for writes the app role may not make, such as creating an account. */
   readonly superuserDb: SystemDb;
+  /** TenantDb over the superuser connection, for institution-owned rows the app role may not write. */
+  readonly superuserTenantDb: TenantDb;
   /** The app's password hasher: the real one, counting its checks. */
   readonly hasher: CountingPasswordHasher;
   /** The app's code checker: the real one, counting the codes it checks. */
@@ -39,6 +42,12 @@ export interface AuthFixture {
   readonly cci: TestInstitution;
   readonly oak: TestInstitution;
   close(): Promise<void>;
+}
+
+/** How the fixture's API is configured, beyond what every test uses. */
+export interface AuthFixtureOptions {
+  /** Environment variables added to the test configuration, such as OIDC_ALLOW_INSECURE_ISSUER. */
+  readonly env?: EnvSource;
 }
 
 async function closeAll(databases: readonly Database[], testDb: TestDb): Promise<void> {
@@ -53,7 +62,10 @@ async function closeAll(databases: readonly Database[], testDb: TestDb): Promise
  * Starts the database and the API, and seeds the schools CCI (cci.test.local) and Oak Academy (oak.test.local).
  * Modules given are mounted beside the app's, for test-only routes.
  */
-export async function startAuthFixture(imports: Type<unknown>[] = []): Promise<AuthFixture> {
+export async function startAuthFixture(
+  imports: Type<unknown>[] = [],
+  options: AuthFixtureOptions = {},
+): Promise<AuthFixture> {
   const testDb = await startTestDb();
   const databases: Database[] = [];
   try {
@@ -72,7 +84,7 @@ export async function startAuthFixture(imports: Type<unknown>[] = []): Promise<A
     const clock = new TestClock();
     const totp = new CountingTotpChecker();
     const app = await startTestApp({
-      config: testConfig(testDb),
+      config: testConfig(testDb, options.env),
       imports,
       overrides: [
         overrideProvider(Clock, clock),
@@ -88,6 +100,7 @@ export async function startAuthFixture(imports: Type<unknown>[] = []): Promise<A
       systemDb,
       tenantDb,
       superuserDb: new SystemDb(superuserDatabase),
+      superuserTenantDb: new TenantDb(superuserDatabase),
       hasher,
       totp,
       accounts: app.get(AccountService),

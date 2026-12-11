@@ -42,3 +42,45 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...REQUIRED, PORT })).toThrow(/PORT/);
   });
 });
+
+describe('OIDC_ALLOW_INSECURE_ISSUER', () => {
+  it('is off unless set', () => {
+    expect(loadConfig(REQUIRED).OIDC_ALLOW_INSECURE_ISSUER).toBe(false);
+    expect(
+      loadConfig({ ...REQUIRED, NODE_ENV: 'test', OIDC_ALLOW_INSECURE_ISSUER: '' })
+        .OIDC_ALLOW_INSECURE_ISSUER,
+    ).toBe(false);
+    expect(
+      loadConfig({ ...REQUIRED, NODE_ENV: 'production', OIDC_ALLOW_INSECURE_ISSUER: 'false' })
+        .OIDC_ALLOW_INSECURE_ISSUER,
+    ).toBe(false);
+  });
+
+  it.each(['test', 'development'])('may be turned on when NODE_ENV is %s', (NODE_ENV) => {
+    expect(
+      loadConfig({ ...REQUIRED, NODE_ENV, OIDC_ALLOW_INSECURE_ISSUER: 'true' })
+        .OIDC_ALLOW_INSECURE_ISSUER,
+    ).toBe(true);
+  });
+
+  it('is refused when NODE_ENV is production', () => {
+    expect(() =>
+      loadConfig({ ...REQUIRED, NODE_ENV: 'production', OIDC_ALLOW_INSECURE_ISSUER: 'true' }),
+    ).toThrow(/OIDC_ALLOW_INSECURE_ISSUER/);
+  });
+
+  it.each([undefined, '', 'staging', 'Production'])(
+    'is refused when NODE_ENV is %j, which is neither test nor development',
+    (NODE_ENV) => {
+      expect(() =>
+        loadConfig({ ...REQUIRED, NODE_ENV, OIDC_ALLOW_INSECURE_ISSUER: 'true' }),
+      ).toThrow(/OIDC_ALLOW_INSECURE_ISSUER/);
+    },
+  );
+
+  it.each(['yes', '1', 'TRUE', 'on'])('refuses the value %j', (value) => {
+    expect(() =>
+      loadConfig({ ...REQUIRED, NODE_ENV: 'test', OIDC_ALLOW_INSECURE_ISSUER: value }),
+    ).toThrow(/OIDC_ALLOW_INSECURE_ISSUER/);
+  });
+});

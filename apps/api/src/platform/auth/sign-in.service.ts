@@ -74,11 +74,13 @@ export class SignInService {
       return null;
     }
     // The counter read with the hash just checked: if the password changed since, this session is already stale.
-    const token = await this.sessions.start(
-      ctx.institutionId,
-      credentials.accountId,
-      credentials.sessionEpoch,
-    );
+    const token = await this.sessions.start({
+      institutionId: ctx.institutionId,
+      accountId: credentials.accountId,
+      accountEpoch: credentials.sessionEpoch,
+      authMethod: 'password',
+      mfaVerified: false,
+    });
     return { token, mfaRequired };
   }
 

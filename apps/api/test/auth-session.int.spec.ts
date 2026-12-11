@@ -158,6 +158,7 @@ describe('sessions', () => {
             account_id: oakOnly.id,
             token_hash: sha256('a token never issued'),
             account_epoch: '0',
+            auth_method: 'password',
             created_at: now,
             expires_at: new Date(now.getTime() + SESSION_MS),
           })

@@ -111,6 +111,17 @@ export interface PlatformMembership {
   status: Generated<string>;
 }
 
+export interface PlatformOidcProvider {
+  archived_at: Timestamp | null;
+  client_id: string;
+  client_secret_enc: string;
+  created_at: Generated<Timestamp>;
+  enabled: Generated<boolean>;
+  id: Generated<string>;
+  institution_id: string;
+  issuer: string;
+}
+
 export interface PlatformSchemaMigration {
   applied_at: Generated<Timestamp>;
   name: string;
@@ -119,6 +130,7 @@ export interface PlatformSchemaMigration {
 export interface PlatformSession {
   account_epoch: Int8;
   account_id: string;
+  auth_method: string;
   created_at: Timestamp;
   expires_at: Timestamp;
   id: Generated<string>;
@@ -143,6 +155,7 @@ export interface DB {
   "platform.institution": PlatformInstitution;
   "platform.institution_key": PlatformInstitutionKey;
   "platform.membership": PlatformMembership;
+  "platform.oidc_provider": PlatformOidcProvider;
   "platform.schema_migration": PlatformSchemaMigration;
   "platform.session": PlatformSession;
   "platform.sign_in_throttle": PlatformSignInThrottle;

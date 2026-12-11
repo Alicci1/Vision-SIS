@@ -1,11 +1,13 @@
 import type { IncomingMessage } from 'node:http';
 import type { SessionId } from '../ids';
 import type { AccountSummary } from './account.service';
+import type { AuthMethod } from './auth-method';
 
-/** Who a request is signed in as, and through which session. */
+/** Who a request is signed in as, through which session, and how that session was signed in. */
 export interface SignedIn {
   readonly sessionId: SessionId;
   readonly account: AccountSummary;
+  readonly authMethod: AuthMethod;
 }
 
 // Keyed by the request object itself, so nothing is added to the request. Entries are set by the AuthGuard only.

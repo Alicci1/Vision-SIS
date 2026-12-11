@@ -29,6 +29,12 @@ export interface PasswordCredentials {
   readonly mfaEnrolled: boolean;
 }
 
+/** An active account found for a sign-in, and its session counter at that moment, which the session records. */
+export interface AccountForSignIn {
+  readonly accountId: AccountId;
+  readonly sessionEpoch: SessionEpoch;
+}
+
 /** A signed-in account, as the API shows it. */
 export interface AccountSummary {
   readonly id: AccountId;
@@ -77,6 +83,24 @@ export class AccountService {
       sessionEpoch: parseSessionEpoch(row.session_epoch),
       mfaEnrolled: row.mfa_enrolled_at !== null,
     };
+  }
+
+  /**
+   * The active account with this email, compared without regard to case, and its session counter, read in one query
+   * for a sign-in that did not check a password, such as single sign-on. Null when no active account has the email.
+   */
+  async findActiveByEmail(emailKey: EmailKey): Promise<AccountForSignIn | null> {
+    const row = await this.systemDb.run((trx) =>
+      trx
+        .selectFrom('platform.account')
+        .select(['id', 'session_epoch'])
+        .where('email', '=', emailKey)
+        .where('status', '=', ACTIVE)
+        .executeTakeFirst(),
+    );
+    return row === undefined
+      ? null
+      : { accountId: parseAccountId(row.id), sessionEpoch: parseSessionEpoch(row.session_epoch) };
   }
 
   /**

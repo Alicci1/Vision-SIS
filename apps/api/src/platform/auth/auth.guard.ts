@@ -67,7 +67,11 @@ export class AuthGuard implements CanActivate {
       throw new ApiError(HttpStatus.FORBIDDEN, MFA_REQUIRED);
     }
     attachAccount(req, account.summary.id);
-    attachSignedIn(req, { sessionId: session.id, account: account.summary });
+    attachSignedIn(req, {
+      sessionId: session.id,
+      account: account.summary,
+      authMethod: session.authMethod,
+    });
     return true;
   }
 }

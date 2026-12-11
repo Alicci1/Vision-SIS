@@ -3,6 +3,10 @@ import { MASTER_KEY_BYTES, MasterKey } from '../platform/crypto/master-key';
 import { isHostname } from '../platform/tenancy/host';
 
 const FILE_STORES = ['local', 's3'] as const;
+const FLAG_VALUES = ['true', 'false'] as const;
+// The only environments where a plain-HTTP identity provider may be allowed: never production, and never one that is
+// unnamed, so a deployment that forgets NODE_ENV cannot turn it on.
+const INSECURE_ISSUER_ENVIRONMENTS: readonly string[] = ['test', 'development'];
 const DEFAULT_BASE_DOMAIN = 'test.local';
 const DEFAULT_PORT = 3000;
 const MIN_PORT = 1;
@@ -20,6 +24,11 @@ const baseDomain = z
   .string()
   .toLowerCase()
   .refine(isHostname, 'must be a hostname such as test.local, with no port and no trailing dot');
+
+// An on/off setting written exactly true or false; unset or empty is off.
+const flag = z
+  .preprocess(emptyAsUnset, z.enum(FLAG_VALUES).default('false'))
+  .transform((value) => value === 'true');
 
 const port = z.preprocess(
   emptyAsUnset,
@@ -39,7 +48,7 @@ const masterKey = z.string().transform((text, ctx) => {
   return key;
 });
 
-const configSchema = z.object({
+const baseSchema = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_URL_MIGRATOR: z.string().min(1),
   BASE_DOMAIN: baseDomain.default(DEFAULT_BASE_DOMAIN),
@@ -49,9 +58,29 @@ const configSchema = z.object({
   S3_ENDPOINT: optionalText,
   S3_BUCKET: optionalText,
   S3_REGION: optionalText,
+  /** Read only to decide whether OIDC_ALLOW_INSECURE_ISSUER may be on. */
+  NODE_ENV: optionalText,
+  /**
+   * Lets a single sign-on provider whose issuer is plain http:// be used. Only tests turn it on, for the local mock
+   * provider; refused unless NODE_ENV is test or development.
+   */
+  OIDC_ALLOW_INSECURE_ISSUER: flag,
 });
 
-const migratorConfigSchema = configSchema.pick({ DATABASE_URL_MIGRATOR: true });
+const configSchema = baseSchema.superRefine((config, ctx) => {
+  if (
+    config.OIDC_ALLOW_INSECURE_ISSUER &&
+    !INSECURE_ISSUER_ENVIRONMENTS.includes(config.NODE_ENV ?? '')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['OIDC_ALLOW_INSECURE_ISSUER'],
+      message: 'may be true only when NODE_ENV is test or development, never in production',
+    });
+  }
+});
+
+const migratorConfigSchema = baseSchema.pick({ DATABASE_URL_MIGRATOR: true });
 
 export type AppConfig = z.infer<typeof configSchema>;
 export type MigratorConfig = z.infer<typeof migratorConfigSchema>;

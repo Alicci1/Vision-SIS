@@ -10,6 +10,7 @@ import {
   type InstitutionId,
   type SessionId,
 } from '../ids';
+import { parseAuthMethod, type AuthMethod } from './auth-method';
 import { ACTIVE_MEMBERSHIP } from './membership.service';
 import { SESSION_LIFETIME_MS } from './session-cookie';
 import { parseSessionEpoch, type SessionEpoch } from './session-epoch';
@@ -23,8 +24,22 @@ export interface ActiveSession {
   readonly accountEpoch: SessionEpoch;
   /** The session has passed multi-factor sign-in. */
   readonly mfaVerified: boolean;
+  /** How the session was signed in. */
+  readonly authMethod: AuthMethod;
   /** The account's membership at the session's school requires multi-factor sign-in, as it stands now. */
   readonly membershipRequiresMfa: boolean;
+}
+
+/** A session to start: whose, where, and what its sign-in checked. */
+export interface NewSession {
+  readonly institutionId: InstitutionId;
+  readonly accountId: AccountId;
+  /** The account's session counter, read together with the credential the sign-in checked. */
+  readonly accountEpoch: SessionEpoch;
+  /** How the sign-in was made: with the account's password, or through the school's provider. */
+  readonly authMethod: AuthMethod;
+  /** The sign-in already counts as multi-factor: the session starts verified, at the moment it begins. */
+  readonly mfaVerified: boolean;
 }
 
 /**
@@ -41,14 +56,11 @@ export class SessionService {
 
   /**
    * Starts a 12-hour session for the account at the institution, recorded as the account's own act, and returns
-   * the cookie's token. accountEpoch is the account's session counter as read with the password hash that was
-   * checked, so a change that ended the account's sessions after that read also ends this one.
+   * the cookie's token. The session counter is the one read with the credential that was checked, so a change that
+   * ended the account's sessions after that read also ends this one.
    */
-  async start(
-    institutionId: InstitutionId,
-    accountId: AccountId,
-    accountEpoch: SessionEpoch,
-  ): Promise<string> {
+  async start(session: NewSession): Promise<string> {
+    const { institutionId, accountId } = session;
     const token = newSessionToken();
     const createdAt = this.clock.now();
     const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
@@ -60,9 +72,11 @@ export class SessionService {
           institution_id: institutionId,
           account_id: accountId,
           token_hash: hashSessionToken(token),
-          account_epoch: accountEpoch,
+          account_epoch: session.accountEpoch,
+          auth_method: session.authMethod,
           created_at: createdAt,
           expires_at: expiresAt,
+          mfa_verified_at: session.mfaVerified ? createdAt : null,
         })
         .execute(),
     );
@@ -83,7 +97,14 @@ export class SessionService {
             .onRef('m.institution_id', '=', 's.institution_id')
             .onRef('m.account_id', '=', 's.account_id'),
         )
-        .select(['s.id', 's.account_id', 's.account_epoch', 's.mfa_verified_at', 'm.mfa_required'])
+        .select([
+          's.id',
+          's.account_id',
+          's.account_epoch',
+          's.auth_method',
+          's.mfa_verified_at',
+          'm.mfa_required',
+        ])
         .where('s.token_hash', '=', hashSessionToken(token))
         .where('s.institution_id', '=', ctx.institutionId)
         .where('s.revoked_at', 'is', null)
@@ -98,6 +119,7 @@ export class SessionService {
           accountId: parseAccountId(row.account_id),
           accountEpoch: parseSessionEpoch(row.account_epoch),
           mfaVerified: row.mfa_verified_at !== null,
+          authMethod: parseAuthMethod(row.auth_method),
           membershipRequiresMfa: row.mfa_required,
         };
   }

@@ -8,6 +8,7 @@ import {
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import type { AppConfig } from './config/config';
 import { AuthModule } from './platform/auth/auth.module';
+import { OidcSettings, OidcSettingsModule } from './platform/auth/oidc-settings';
 import { ClockModule } from './platform/clock/clock.module';
 import { CryptoModule } from './platform/crypto/crypto.module';
 import { DbModule } from './platform/db/db.module';
@@ -34,6 +35,7 @@ export class AppModule {
         ClockModule,
         CryptoModule.forRoot({ masterKey: config.VISIONSIS_MASTER_KEY }),
         TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
+        OidcSettingsModule.forRoot(new OidcSettings(config.OIDC_ALLOW_INSECURE_ISSUER)),
         AuthModule,
       ],
       providers: [
