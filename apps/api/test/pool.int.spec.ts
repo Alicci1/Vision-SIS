@@ -8,11 +8,15 @@ import { SystemDb } from '../src/platform/db/system-db';
 import { TenantDb } from '../src/platform/db/tenant-db';
 import type { Database, Tx } from '../src/platform/db/types';
 import { parseInstitutionId } from '../src/platform/ids';
-import { query, startTestDb, type TestDb } from './helpers/db';
+import { failOnPoolError, query, startTestDb, type TestDb } from './helpers/db';
 import { ctxFor } from './helpers/tenancy';
 
 // Generous, so a loaded CI runner does not turn a slow socket event into a failure.
 const POOL_ERROR_WAIT = { timeout: 5_000 };
+// Short, so the test does not wait long. The app's pools wait DEFAULT_CONNECTION_TIMEOUT_MS.
+const SHORT_CONNECTION_WAIT_MS = 200;
+// Room for a loaded runner: a run that hangs instead of failing goes far past this.
+const CONNECTION_WAIT_MARGIN_MS = 2_000;
 // Holding a dead connection lets its closed-socket error arrive while it is still checked out.
 // Correct code reports once however long the hold, so this cannot cause a false failure.
 const DEAD_CONNECTION_HOLD_MS = 250;
@@ -76,6 +80,48 @@ describe('connection pool', () => {
       // Still one: the later errors from the same dead connection are not reported again.
       expect(poolErrors).toHaveLength(1);
       expect(poolErrors[0]?.message).toMatch(/terminating connection/);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('fails a run that waits past the limit for a pooled connection, instead of hanging', async () => {
+    const db = createDatabase({
+      url: testDb.url,
+      maxConnections: 1,
+      connectionTimeoutMillis: SHORT_CONNECTION_WAIT_MS,
+      onPoolError: failOnPoolError,
+    });
+    try {
+      const tenantDb = new TenantDb(db);
+      let release = (): void => undefined;
+      let holding = (): void => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const isHolding = new Promise<void>((resolve) => {
+        holding = resolve;
+      });
+      // Holds the pool's only connection until released.
+      const holder = tenantDb.run(CTX, async (trx) => {
+        holding();
+        await released;
+        return backendPid(trx);
+      });
+      await isHolding;
+
+      const waitStart = performance.now();
+      await expect(tenantDb.run(CTX, backendPid)).rejects.toThrow(
+        /timeout exceeded when trying to connect/,
+      );
+      const waited = performance.now() - waitStart;
+      expect(waited).toBeGreaterThanOrEqual(SHORT_CONNECTION_WAIT_MS / 2);
+      expect(waited).toBeLessThan(SHORT_CONNECTION_WAIT_MS + CONNECTION_WAIT_MARGIN_MS);
+
+      release();
+      const holderPid = await holder;
+      // The connection is free again, so the pool serves the next run on it.
+      expect(await tenantDb.run(CTX, backendPid)).toBe(holderPid);
     } finally {
       await db.destroy();
     }

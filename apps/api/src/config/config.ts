@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MASTER_KEY_BYTES, MasterKey } from '../platform/crypto/master-key';
 import { isHostname } from '../platform/tenancy/host';
 
 const FILE_STORES = ['local', 's3'] as const;
@@ -25,12 +26,25 @@ const port = z.preprocess(
   z.coerce.number().int().min(MIN_PORT).max(MAX_PORT).default(DEFAULT_PORT),
 );
 
+const MASTER_KEY_FORMAT = `must be base64 of exactly ${String(MASTER_KEY_BYTES)} bytes, as printed by openssl rand -base64 32`;
+
+// Decoded here, so a wrong key stops the app at start-up, and the config holds a MasterKey that never prints its bytes.
+const masterKey = z.string().transform((text, ctx) => {
+  const key = MasterKey.fromBase64(text);
+  if (key === null) {
+    // The message never repeats the value: it is a secret.
+    ctx.addIssue({ code: 'custom', message: MASTER_KEY_FORMAT });
+    return z.NEVER;
+  }
+  return key;
+});
+
 const configSchema = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_URL_MIGRATOR: z.string().min(1),
   BASE_DOMAIN: baseDomain.default(DEFAULT_BASE_DOMAIN),
   PORT: port,
-  VISIONSIS_MASTER_KEY: z.string().min(1),
+  VISIONSIS_MASTER_KEY: masterKey,
   FILE_STORE: z.enum(FILE_STORES).default('local'),
   S3_ENDPOINT: optionalText,
   S3_BUCKET: optionalText,

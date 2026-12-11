@@ -93,6 +93,14 @@ export interface PlatformInstitution {
   time_zone: string;
 }
 
+export interface PlatformInstitutionKey {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  key_version: Generated<number>;
+  wrapped_key: Buffer;
+}
+
 export interface PlatformMembership {
   account_id: string;
   id: Generated<string>;
@@ -130,6 +138,7 @@ export interface DB {
   "platform.account": PlatformAccount;
   "platform.campus": PlatformCampus;
   "platform.institution": PlatformInstitution;
+  "platform.institution_key": PlatformInstitutionKey;
   "platform.membership": PlatformMembership;
   "platform.schema_migration": PlatformSchemaMigration;
   "platform.session": PlatformSession;

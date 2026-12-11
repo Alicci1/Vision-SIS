@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig, type EnvSource } from '../src/config/config';
+import { randomMasterKeyText } from './helpers/master-key';
 
 const REQUIRED: EnvSource = {
   DATABASE_URL: 'postgres://app@localhost/visionsis',
   DATABASE_URL_MIGRATOR: 'postgres://migrator@localhost/visionsis',
-  VISIONSIS_MASTER_KEY: 'test-only-master-key',
+  VISIONSIS_MASTER_KEY: randomMasterKeyText(),
 };
 
 describe('loadConfig', () => {

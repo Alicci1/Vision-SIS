@@ -5,10 +5,10 @@ import { Test } from '@nestjs/testing';
 import { AppModule, configureApp } from '../../src/app.module';
 import { loadConfig, type AppConfig } from '../../src/config/config';
 import { ApiHttpAdapter } from '../../src/platform/http/api-http-adapter';
+import { randomMasterKeyText } from './master-key';
 import type { TestDb } from './db';
 
 const TEST_BASE_DOMAIN = 'test.local';
-const TEST_MASTER_KEY = 'test-only-master-key';
 const LOCALHOST = '127.0.0.1';
 
 export interface LogEntry {
@@ -65,13 +65,16 @@ export class CollectingLogger implements LoggerService {
   }
 }
 
-/** The API configuration for a test database: the app role for requests, the base domain test.local. */
+/**
+ * The API configuration for a test database: the app role for requests, the base domain test.local, and a new random
+ * master key.
+ */
 export function testConfig(db: Pick<TestDb, 'url' | 'adminUrl'>): AppConfig {
   return loadConfig({
     DATABASE_URL: db.url,
     DATABASE_URL_MIGRATOR: db.adminUrl,
     BASE_DOMAIN: TEST_BASE_DOMAIN,
-    VISIONSIS_MASTER_KEY: TEST_MASTER_KEY,
+    VISIONSIS_MASTER_KEY: randomMasterKeyText(),
   });
 }
 

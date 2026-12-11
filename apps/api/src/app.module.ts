@@ -9,6 +9,7 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import type { AppConfig } from './config/config';
 import { AuthModule } from './platform/auth/auth.module';
 import { ClockModule } from './platform/clock/clock.module';
+import { CryptoModule } from './platform/crypto/crypto.module';
 import { DbModule } from './platform/db/db.module';
 import { ErrorFilter } from './platform/http/error.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
@@ -31,6 +32,7 @@ export class AppModule {
       imports: [
         DbModule.forRoot({ url: config.DATABASE_URL }),
         ClockModule,
+        CryptoModule.forRoot({ masterKey: config.VISIONSIS_MASTER_KEY }),
         TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
         AuthModule,
       ],
