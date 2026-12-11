@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 8: Single sign-on per institution (commit `055ec46`)
-- **Next task:** Phase 0, Task 9: Permissions, roles and scope
+- **Last finished task:** Phase 0, Task 9: Permissions, roles and scope (commits `a9c9c7e`, `e82b0e4`)
+- **Next task:** Phase 0, Task 10: Operator tier and support grants
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -55,6 +55,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 6, encryption and per-institution keys: `6391330`; unit 155 passed, 0 failed; int 345 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 7, multi-factor sign-in: `5abf85d`; unit 216 passed, 0 failed; int 416 passed, 0 failed; 3 review rounds (the first review found a critical burst-guessing flaw, also present in Task 5's password sign-in; both fixed).
 - Phase 0 Task 8, single sign-on per institution: `055ec46`; unit 272 passed, 0 failed; int 481 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 9, permissions, roles and scope: `a9c9c7e` (feature), `e82b0e4` (test titles and comments reworded by decision); unit 288 passed, 0 failed; int 570 passed, 0 failed; 2 review rounds.
 
 ## Blocked tasks
 
@@ -73,7 +74,10 @@ Things an earlier task or review left for a later task. Hand each to that task's
 - **Any new sign-in path that checks a secret** goes through `SignInThrottleService.attempt` (the per-email lock and the gate of 4).
 - **Every later account-level change** (password change, a person's own multi-factor reset, email change) must require a password session: `session.auth_method = 'password'`, as the multi-factor routes do. A provider session answers 403 `password_session_required`.
 - **The task that adds the single sign-on provider setup screen:** validate the issuer host (refuse private and link-local addresses), cache discovery and signing keys per issuer for a few minutes, limit provider response sizes, and consider an allowed email domain per provider.
-- **Task 9 (permissions):** replace `platform.membership.mfa_required` with the role's `requires_mfa`; until then the app role can change that column. Every new `AuthGuard` route answers `403 mfa_required` before verification: give routes a shared decorator documenting it. Only enroll, verify and sign-out may carry `@AllowBeforeMfa()` (pinned by `auth-mfa-routes.int.spec.ts`).
+- **Task 10 (operator tier), from Task 9:** run `seedStarterRoles` once, in the transaction that creates the school, and assign the first administrator there: a school with no role manager refuses every guarded role change. Operators are not members, so the last-manager guard does not count them.
+- **Every later task that suspends or archives a membership, disables an account, archives a campus, or changes an assignment's scope:** go through `keepingRoleManager` so a school never loses its last role manager. The guard does not yet treat a disabled account as a non-holder.
+- **Every later phase that adds permission keys:** append them to `PERMISSIONS`; the test that pins the Phase 0 key list (`access-mfa.int.spec.ts`, "defines the Phase 0 keys") must then be extended, which is plan-mandated, not a weakened test. Decide how the new keys reach each school's existing "Institution administrator" role (see "Decided for Ali").
+- **The phases that add department and program tables:** add the foreign-key column to `role_assignment`, lift the `scope_not_available` refusal in the API and the database check, and make `Access.can` match that scope.
 - **Task 10 (operator tier), multi-factor reset:** build it as an owner-owned database function (`app_api`), which the account trigger lets through; it clears `mfa_secret_enc`, `mfa_enrolled_at` and `mfa_last_step` and must end the account's sessions (`end_account_sessions`).
 - **Task 10 (operator tier):**
   - Store accounts with the same normalised email sign-in uses.
@@ -101,7 +105,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (10 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (11 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -212,6 +216,13 @@ expect(rows).toEqual([]);
 - **Task 8: accounts are matched by email.** The provider's verified email is matched to an existing account and membership; nothing is created. Alternative: match by issuer + subject after a first sign-in, which survives email changes. Commit `055ec46`.
 - **Task 8: a provider sign-in counts as multi-factor verified, but cannot change the person's second factor.** Each session records how it was signed in (`password` or `oidc`); multi-factor enrolment and code checks need a password session, so a school's provider cannot change state the person's other schools rely on. Someone who only uses single sign-on needs a password session to set up a second factor. Alternative: let provider sessions manage multi-factor. Commit `055ec46`.
 - **Task 8: login state between start and callback lives in an encrypted 10-minute cookie, not a table.** A replayed callback is stopped by the provider's single-use code and the expiry. Alternative: a server-side table marking each login state used. Commit `055ec46`.
+
+- **Task 9: department and program scopes are refused until their tables exist.** The API answers 400 `scope_not_available` and the database refuses them, so no assignment ever points at a row that does not exist. Alternative: store an id with no foreign key now. Commit `a9c9c7e`.
+- **Task 9: a check with no scope needs a school-wide grant,** and a school-wide grant satisfies every scope, including "own" for any id (the plan's rule). A campus grant satisfies only that campus. Alternative: let "own" checks pass only for the holder's own record even for school-wide holders. Commit `a9c9c7e`.
+- **Task 9: multi-factor follows roles on every request.** A session needs a code when any live role assigned to the person at that school requires it, or when the person has confirmed an authenticator. Assigning such a role takes effect on the next request. A role may be set to not require multi-factor even if it holds staff-level keys; the design says staff need it, so a rule refusing that could be added. Commit `a9c9c7e`.
+- **Task 9: a school cannot remove its last role manager.** Removing the key, archiving the role or archiving the assignment that would leave no live school-wide holder of `platform.role.manage` answers 409 `last_role_manager`. Alternative: allow it and recover with an operator. Commit `a9c9c7e`.
+- **Task 9: role names are unique ignoring case,** normalised to Unicode NFC; blank-looking names and names with invisible format characters are refused. Alternative: case-sensitive names. Commit `a9c9c7e`.
+- **Task 9: permission keys added by later phases do not reach existing schools on their own.** The starter "Institution administrator" role gets the keys that exist when the school is created. Each later phase must decide whether to add its keys to existing administrator roles (a data step) or leave it to each school. Commit `a9c9c7e`.
 
 ## Waiting on Ali
 
@@ -427,3 +438,14 @@ Deferred small findings from Task 8 review:
 - Two database rules of `session.auth_method` (its check constraint and the app role having no update on it) are not pinned by a test; the code fails closed without them.
 - The `iat` age check uses the clock reading taken before the provider requests (at most about 30 s wider). An unreachable provider logs `TypeError` with no code.
 - The login-state cookie shares the global encryption key with multi-factor secrets; its strict parser refuses anything else, but a purpose label in the bound data would be cleaner. The redirect address never carries a port.
+
+Deferred small findings from Task 9 review:
+
+- The database does not refuse un-archiving (`archived_at` set back to null) by the app role, nor assigning an archived role or archived campus (the API answers 404 and such rows never count). Same for earlier archived tables.
+- Which non-ASCII role names count as case twins depends on the database locale; pinning `collate "pg_c_utf8"` in the unique index and the seed would fix it (checked on PostgreSQL 18).
+- The last-manager guard counts a holder whose account is disabled.
+- The insert grants on `role_permission` and `role_assignment` are not pinned by a test.
+- Two roles swapping names at the same moment can answer 500 (deadlock detected), about 5 in 40 tries; present since the first version.
+- The seed matches starter roles by name: a school that renamed a starter role gets it back if the seed runs again (it runs once, at school creation).
+- `AuthGuard` and the permission guard read in two transactions: a role granting the route's key and requiring multi-factor, assigned in the milliseconds between them, lets one request through unverified.
+- Listing a role's assignments has no limit; a `__proto__` or `constructor` property in a request body is dropped silently by the validation pipe instead of refused; `setMfaRequired` in the test helpers keeps a boolean flag; `platform/access` and `platform/auth` import each other at folder level (no file cycle).

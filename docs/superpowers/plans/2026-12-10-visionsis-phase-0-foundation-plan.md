@@ -389,9 +389,9 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: `@RequirePermission(key: PermissionKey)` route decorator returning 403 when `Access.can` is false. `GET /api/v1/auth/me` now returns the caller's permission keys.
 - Produces: `seedStarterRoles(trx, institutionId)` creating `Institution administrator` (all Phase 0 keys, `requires_mfa` true) and empty `Registrar`, `Business office`, `Program director`, `Instructor` (all `requires_mfa` true) and `Student` (false). Role CRUD at `/api/v1/roles` guarded by `platform.role.manage`.
 
-- [ ] **Step 1: Write the failing tests:** a caller without the key gets 403; with it, 200; a campus-scoped assignment passes for that campus and fails for another; a school can copy a starter role, change its keys and assign it; a key not in `PERMISSIONS` is rejected with 400; a role of one institution cannot be assigned in another.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement; replace the Task 7 `mfa_required` helper column with the role check and drop the column.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: school-defined roles with scoped permissions`
+- [x] **Step 1: Write the failing tests:** a caller without the key gets 403; with it, 200; a campus-scoped assignment passes for that campus and fails for another; a school can copy a starter role, change its keys and assign it; a key not in `PERMISSIONS` is rejected with 400; a role of one institution cannot be assigned in another.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement; replace the Task 7 `mfa_required` helper column with the role check and drop the column.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: school-defined roles with scoped permissions`
 
 ### Task 10: Operator tier and support grants
 
