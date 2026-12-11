@@ -228,6 +228,71 @@ it('sign-out revokes the session', async () => { /* me → 401 afterwards */ });
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit.** `feat: accounts, memberships and local sign-in`
 
+### Task 5A: Global audit log
+
+Added after Task 5 at Ali's decision (answer to question 1 in `docs/PROGRESS.md`). The design (6.4) audits every table; Task 3 covers tables owned by an institution, and this task covers global tables, so account changes are recorded from the start.
+
+**Files:**
+- Create: `apps/api/db/migrations/0007_global_audit.sql`
+- Modify: `apps/api/src/platform/db/system-db.ts` (writes carry an actor), the test helpers that write global tables (they pass an actor; no test assertion changes)
+- Test: `apps/api/test/audit-global.int.spec.ts`, `apps/api/test/table-rules.int.spec.ts`
+
+**Interfaces:**
+- Consumes: `audit.capture()` and `platform.enable_tenant_table()` (Task 3, refined in Task 5), the actor helpers from Task 5 (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`), `platform.account`, `platform.session` and `platform.sign_in_throttle` from Task 5.
+- Produces: table `audit.global_change_log(id, seq, table_name, row_id, action, actor, at, old_row jsonb, new_row jsonb, secret_columns_changed text[])`: the shape of `audit.change_log` without `institution_id`, with no row security by school. The app role can neither read nor write it; only the trigger writes it, as the migrator role, so the app cannot forge entries. Operators read it from Task 10.
+- Produces: trigger function `audit.capture_global()` (SECURITY DEFINER, owned by the migrator, fixed `search_path`), with the same refusals as `audit.capture()`: `audit actor missing`, `audit actor invalid`, `audit row id change refused`.
+- Produces: `platform.enable_global_table(t regclass, secret_columns text[] default '{}')`. It requires an `id uuid` primary key and no `institution_id` column, attaches trigger `audit_global_capture` (after insert or update), and revokes delete, truncate and trigger from the app role. Every global table is created through it.
+- Produces: secret columns in both logs. `platform.enable_tenant_table(t regclass, secret_columns text[] default '{}')` gains the same parameter. For a declared secret column, both triggers leave the value out of `old_row` and `new_row` and record only its name in `secret_columns_changed` when it changed (on insert: when it is not null).
+- Produces: `SystemDb` writes carry an actor (for example `SystemDb.run(fn, { actor })`). Without one, the actor setting stays cleared, so any write to an audited global table fails with `audit actor missing`.
+- Audited global tables now: `platform.institution` and `platform.account` (secret columns `password_hash`, `mfa_secret_enc`). A school's custom domain is a column of `platform.institution`, so it is covered. `platform.institution_key` (Task 6) is a table owned by an institution, so it is audited in `audit.change_log`; Task 6 declares `wrapped_key` secret.
+- Not audited row by row, the only exceptions:
+  - `platform.session`: still forced row security and the single isolation policy, but no audit trigger.
+  - `platform.sign_in_throttle`: fast-changing failure counters.
+  - `platform.schema_migration`: the migration runner's own bookkeeping.
+  - The tables in the `audit` schema.
+- Sign-in success, failure and lockout are security events, not row changes. They come in a later task and are listed under "Known gaps" in `docs/PROGRESS.md`.
+- Produces: ending sessions across schools (Ali's follow-up 1).
+  - Sessions are row-protected per school, so code running for one school cannot see a person's sessions at another. Rather than add a database function that crosses that boundary, each request checks the session against the account.
+  - Column `platform.account.sessions_valid_after timestamptz` (null means none).
+  - `AuthGuard` rejects, with the same 401 as any other bad session, a session whose `created_at` is earlier than its account's `sessions_valid_after`, at every school.
+  - `AccountService.endAllSessions(actor, accountId)` sets `sessions_valid_after` to the clock's now.
+  - `AccountService.changePassword(actor, accountId, newPassword)` sets the new argon2id hash and `sessions_valid_after` in one statement. Both changes are audited in the global log, with the hash recorded only as changed.
+  - Task 7's multi-factor reset and a later "sign out everywhere" call `endAllSessions`.
+  - A disabled account is already refused by `AuthGuard` at every school. `AccountService.setStatus(actor, accountId, 'disabled')` also sets `sessions_valid_after`, so re-enabling the account does not bring its old sessions back.
+  - The temporary sign-in lockout does not end sessions: otherwise anyone could sign a person out everywhere by entering five wrong passwords.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+it('records an account change in the global log with its actor', async () => {
+  const id = await createAccount(system('test'), 'ada@example.test');
+  await setAccountStatus(account(operatorId), id, 'disabled');
+  expect((await globalHistory('platform.account', id)).map(e => [e.action, e.actor])).toEqual([['insert', 'system:test'], ['update', `account:${operatorId}`]]);
+});
+it('records that a password changed but never the hash', async () => { /* old and new hash appear nowhere in the entry; secret_columns_changed = ['password_hash'] */ });
+it('rejects a global change with no actor', async () => { await expect(systemDb.run(trx => updateInstitutionName(trx, 'x'))).rejects.toThrow(/audit actor missing/); });
+it('hides the global log from the app role', async () => { /* select and insert as visionsis_app → permission denied */ });
+it('writes no audit row for sessions or sign-in counters', async () => { /* sign in, fail once, sign out → no entries for platform.session or platform.sign_in_throttle */ });
+it('ends sessions at every school when the password changes', async () => {
+  const atCci = await signIn('cci.test.local', dual); const atOak = await signIn('oak.test.local', dual); // dual belongs to cci and oak
+  await accounts.changePassword(account(dual.id), dual.id, 'a new passphrase'); // done while working at cci
+  await api.get('/api/v1/auth/me').set('Host', 'oak.test.local').set('Cookie', atOak).expect(401);
+  await api.get('/api/v1/auth/me').set('Host', 'cci.test.local').set('Cookie', atCci).expect(401);
+  await signIn('oak.test.local', { ...dual, password: 'a new passphrase' }); // the new password works
+});
+it('ends sessions everywhere on endAllSessions, and a disabled account is refused at every school', async () => { /* … */ });
+it('does not bring old sessions back when a disabled account is enabled again', async () => { /* sign in, disable, enable → old cookie 401, new sign-in 200 */ });
+// table-rules, new check: every table without institution_id, in every schema, has the global audit trigger and no delete or truncate for the app role,
+// except the four named above; tenant check: platform.session joins audit.change_log as the only exceptions to the audit trigger.
+// Both checks: a column named *_hash, *_enc, wrapped_* or containing "secret" in an audited table must be declared secret.
+```
+
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Write `0007_global_audit.sql`.** Re-run `enable_global_table` on `platform.institution` and `platform.account` with their secret columns, and remove the audit trigger from `platform.session`.
+- [ ] **Step 4: Give `SystemDb` writes an actor** and pass one from every caller and test helper that writes a global table. Add `sessions_valid_after`, `endAllSessions`, `changePassword` and the `AuthGuard` check.
+- [ ] **Step 5: Run.** Expected: PASS, with every existing test passing unchanged.
+- [ ] **Step 6: Commit.** `feat: global audit log`
+
 ### Task 6: Encryption and per-institution keys
 
 **Files:**

@@ -9,7 +9,7 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
 - **Last finished task:** Phase 0, Task 4: Resolving the institution for a request (commit `7cdf657`)
-- **Next task:** Phase 0, Task 5: Accounts, memberships and local sign-in
+- **Next task:** Phase 0, Task 5: Accounts, memberships and local sign-in (building), then Task 5A: Global audit log
 
 ## Phases
 
@@ -17,7 +17,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (4 of 16 tasks done) | |
+| 0 | Foundation | building (4 of 17 tasks done; Task 5A added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -35,9 +35,7 @@ From the build order in section 10 of the architecture design.
 
 ## Waiting on Ali
 
-| # | Question | Blocks |
-| --- | --- | --- |
-| 1 | The design (section 6.4) says every insert, update and archive on every table is audited. The Phase 0 plan audits only institution-owned tables, because its audit log requires an institution. Global tables are then not audited: sign-in accounts (email, password and multi-factor changes), institutions (name, status, branding), and later operator data. Should global tables also be audited, in a separate operator-only audit log readable by operator staff and never by schools? Recommended: yes, added in Task 5 when accounts arrive. | Nothing yet. Task 5 builds accounts as planned. If the answer is yes, the global audit log is added on top later without changing Task 5's tables. |
+No open questions.
 
 Known open decisions, not yet blocking (build around them, stop when reached):
 
@@ -47,6 +45,33 @@ Known open decisions, not yet blocking (build around them, stop when reached):
 - Whether CourseKey stays as an attendance source. Blocks CourseKey work in Phase 4.
 
 ## Decisions made while building
+
+Answers from Ali:
+
+- **Question 1, audit of global tables (answered 2026-12-10): yes.** Global tables get their own operator-only audit log, built as Task 5A, right after Task 5, test-first, and added to the Phase 0 plan. (plan commit, Task 5A)
+  - A separate table `audit.global_change_log`, shaped like `audit.change_log` without `institution_id`, with no row security by school. Schools never read it; operators read it from Task 10.
+  - Audited: `platform.account`, `platform.institution` and every later global table. The table-rules test gains a matching check.
+  - Not audited row by row: `platform.session`. Sign-in success, failure and lockout are security events for a later task (see "Known gaps").
+  - Secrets are never stored in the log: for `password_hash`, `mfa_secret_enc`, `wrapped_key` and any other secret column, the log records that the column changed, not its old or new value.
+  - Fast-changing counters stay out of audited rows: sign-in failure counts live in their own unaudited table, `platform.sign_in_throttle`.
+  - The actor comes from the same `app.actor` setting (`account:<id>`, `operator:<id>`, `system:<job>`, `anonymous`). A change with no actor is refused.
+- How the answer was applied where the repository differs from the question's wording:
+  - There is no `platform.institution_domain` table. The custom domain is a column of `platform.institution` (Task 4), so it is audited with the institution.
+  - `platform.institution_key` (Task 6) holds `institution_id`, so it is a school-owned table, audited in `audit.change_log`. The "never store secrets" rule is applied to both logs, so `wrapped_key` is recorded only as "changed".
+  - `platform.session` is a school-owned table with forced row security (pre-flight ruling). It keeps row security and loses only its audit trigger. This is the second written exception to the audit trigger, after the audit log itself.
+  - The answer said the app role may insert into the global log. Task 5A goes one step stricter, as Task 3 did for the school log: the app role can neither read nor insert, and only the database trigger writes entries, so application code cannot forge an audit entry. Everything is still recorded.
+  - Two more tables have no global audit trigger, named in the plan: `platform.sign_in_throttle` (the unaudited counter table the answer asked for) and `platform.schema_migration` (the migration runner's own bookkeeping).
+- **Ali accepted the global audit decisions above (2026-12-10)**, including that only the database trigger writes the global log. He added three follow-ups:
+  1. **Ending sessions across schools.** A password change, a multi-factor reset, an administrative account lock or "sign out everywhere" must end every session the account has, at every school. This is built in Task 5A, as Ali's second option: a check on every request.
+     - The account gets `sessions_valid_after`, and every request refuses a session that began before it.
+     - No database function crosses the per-school row protection.
+     - Test: a person signed in at two schools changes their password, and the other school's session is refused.
+     - The temporary lockout after five wrong passwords does not end sessions, because then anyone could sign a person out everywhere by guessing wrong five times. A disabled account is already refused at every school.
+  2. **Sign-in throttle keyed on the submitted email.** The email is normalised (trimmed and lowercased), whether or not an account exists, so unknown emails are throttled the same way and the response never reveals which emails are real. Test: five failures for an email with no account give the same result and the same path, one password check per attempt, as for a real one. Built in Task 5.
+  3. **Custom domain as one column:** recorded under "Known gaps", no change now.
+- **Ali's notes on the sign-in throttle (2026-12-10):**
+  - The throttle stores only the SHA-256 of the normalised email, never the address, so the table holds no list of addresses, including those of people with no account. The tests are the same, plus one: no throttle row contains the submitted email. Built in Task 5.
+  - The missing per-address request limit is recorded under "Known gaps".
 
 Phase 0, decided before Task 1 (plan pre-flight):
 
@@ -115,9 +140,9 @@ Deferred small findings from Task 2 review:
 
 Deferred small findings from Task 3 review:
 
-- The audit log stores whole rows. Before encrypted columns exist (Tasks 6, 7, 14), decide whether they are left out of audit rows.
+- ~~The audit log stores whole rows. Before encrypted columns exist (Tasks 6, 7, 14), decide whether they are left out of audit rows.~~ Decided by Ali's answer to question 1: secret columns are recorded only as "changed", in both logs (Task 5A).
 - A delete by the migrator role or a superuser is not audited (the app role cannot delete at all). Decide with the controlled hard-delete operation the design describes.
-- Actors should get a strict format (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`) when Task 5 defines them; today some unusual Unicode spaces would pass the "not blank" check.
+- Actors should get a strict format (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`) when Task 5 defines them; today some unusual Unicode spaces would pass the "not blank" check. Task 5 adds actor helpers and makes the trigger refuse anything but visible ASCII; a strict `account:<uuid>` database rule would have meant rewriting the plan's audit tests, so it is not added.
 - The table-rules test does not look at materialized views.
 - Audit row IDs are checked as UUIDs but are not a branded type.
 
@@ -132,3 +157,11 @@ Deferred small findings from Task 4 review:
 - A deliberate 503 error would be answered as a generic 500.
 - Small duplication: the port range (config and host parsing) and the query-stripping line (app and error filter).
 - Tests and the build read SWC settings from different files.
+
+From Ali's answer to question 1 and his follow-ups:
+
+- Sign-in success, failure and lockout are not recorded as security events yet. They are not row changes, so neither audit log holds them. A later task adds a security event log.
+- One custom domain per school: `custom_domain` is a single column on `platform.institution` (Task 4). Several domains per school would need a separate table later. (Ali's follow-up 3)
+- The sign-in throttle keeps one row per distinct email ever submitted, including emails with no account, so it grows. It stores only a SHA-256 of each email, never the address. It needs a cleanup job once jobs exist (Task 12).
+- The sign-in routes have no request limit per network address. Anyone can add throttle rows by submitting random emails, and can lock a real person out for 15 minutes by failing five times with their email. Task 12's cleanup job handles the growth. A per-address request limit on the sign-in routes should come with that job or in the first hardening pass.
+- The throttle's email hash has no key, so someone holding a copy of the table could test a list of guessed addresses against it. A keyed hash (HMAC with a server secret, after Task 6 adds keys) would close that; decide in the same hardening pass.
