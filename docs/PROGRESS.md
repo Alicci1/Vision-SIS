@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 7: Multi-factor sign-in (commit `5abf85d`)
-- **Next task:** Phase 0, Task 8: Single sign-on per institution
+- **Last finished task:** Phase 0, Task 8: Single sign-on per institution (commit `055ec46`)
+- **Next task:** Phase 0, Task 9: Permissions, roles and scope
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -54,6 +54,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 5B, follow-ups to 5A: `8e32615` (test restored), `2c6b6a5` (test changed by decision), `98b6c01` (fix); unit 144 passed, 0 failed; int 247 passed, 0 failed; 1 review round (plus a separate review of the two changed tests).
 - Phase 0 Task 6, encryption and per-institution keys: `6391330`; unit 155 passed, 0 failed; int 345 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 7, multi-factor sign-in: `5abf85d`; unit 216 passed, 0 failed; int 416 passed, 0 failed; 3 review rounds (the first review found a critical burst-guessing flaw, also present in Task 5's password sign-in; both fixed).
+- Phase 0 Task 8, single sign-on per institution: `055ec46`; unit 272 passed, 0 failed; int 481 passed, 0 failed; 2 review rounds.
 
 ## Blocked tasks
 
@@ -69,7 +70,9 @@ Things an earlier task or review left for a later task. Hand each to that task's
   - Do not keep a cipher handle beyond one request or job: a kept handle acts as a key cache.
   - Values are bound to the school only, not to a field. The government-ID task should add a field or purpose to the bound data (format v2).
 - **School onboarding (Task 10 or the phase 1 setup work):** creating a school and storing its first encrypted secret cannot be one transaction; `forWriting` for a school still uncommitted fails with a foreign-key error. Decide there; see "Decided for Ali, to confirm" (Task 6 key creation).
-- **Task 8 (single sign-on):** a provider-authenticated session is created already MFA-verified (`session.mfa_verified_at` set). Any new sign-in path that checks a secret goes through `SignInThrottleService.attempt` (the per-email lock and the gate of 4).
+- **Any new sign-in path that checks a secret** goes through `SignInThrottleService.attempt` (the per-email lock and the gate of 4).
+- **Every later account-level change** (password change, a person's own multi-factor reset, email change) must require a password session: `session.auth_method = 'password'`, as the multi-factor routes do. A provider session answers 403 `password_session_required`.
+- **The task that adds the single sign-on provider setup screen:** validate the issuer host (refuse private and link-local addresses), cache discovery and signing keys per issuer for a few minutes, limit provider response sizes, and consider an allowed email domain per provider.
 - **Task 9 (permissions):** replace `platform.membership.mfa_required` with the role's `requires_mfa`; until then the app role can change that column. Every new `AuthGuard` route answers `403 mfa_required` before verification: give routes a shared decorator documenting it. Only enroll, verify and sign-out may carry `@AllowBeforeMfa()` (pinned by `auth-mfa-routes.int.spec.ts`).
 - **Task 10 (operator tier), multi-factor reset:** build it as an owner-owned database function (`app_api`), which the account trigger lets through; it clears `mfa_secret_enc`, `mfa_enrolled_at` and `mfa_last_step` and must end the account's sessions (`end_account_sessions`).
 - **Task 10 (operator tier):**
@@ -98,7 +101,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (9 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (10 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -203,6 +206,12 @@ expect(rows).toEqual([]);
 - **Task 7: wrong codes share the password's attempt limit.** Five wrong passwords or codes in 15 minutes lock the email for 15 minutes. A password sign-in that still needs a code does not clear the count; only an accepted code does. Alternative: a separate limit for codes (see Known gaps). Commit `5abf85d`.
 - **Task 7: each accepted code writes one entry in the global audit log,** because the last-used code step lives on the audited account row. Alternative: a separate unaudited table, which would need a new exception in the table-rules test. Commit `5abf85d`.
 - **Task 7: sign-in attempts for one email are handled one at a time, and at most 4 attempts per API process use a database connection at once.** This closed a flaw where thousands of guesses sent together were all checked (also in Task 5's password sign-in). The password check runs inside the transaction that holds the email's lock; the rest wait in memory. Alternative: count each attempt as a failure first and check the password outside any transaction, which needs in-flight reservations that expire after a crash. Commit `5abf85d`.
+
+- **Task 8: single sign-on accepts only tokens that say the email is verified.** The provider must send `email_verified: true`. Microsoft Entra ID usually leaves it out, so Entra sign-ins are refused for now. Alternatives: a per-provider setting "this tenant verifies email" set by the school, or linking the provider's own user id (issuer + subject) to the account after a first verified sign-in. Commit `055ec46`.
+- **Task 8: the provider's issuer must match the stored one exactly.** Microsoft's shared issuers (`common`, `organizations`, `consumers`) and templated issuers are refused, so an Entra school stores its own tenant issuer. Alternative: accept the shared issuers with a tenant allow-list. Commit `055ec46`.
+- **Task 8: accounts are matched by email.** The provider's verified email is matched to an existing account and membership; nothing is created. Alternative: match by issuer + subject after a first sign-in, which survives email changes. Commit `055ec46`.
+- **Task 8: a provider sign-in counts as multi-factor verified, but cannot change the person's second factor.** Each session records how it was signed in (`password` or `oidc`); multi-factor enrolment and code checks need a password session, so a school's provider cannot change state the person's other schools rely on. Someone who only uses single sign-on needs a password session to set up a second factor. Alternative: let provider sessions manage multi-factor. Commit `055ec46`.
+- **Task 8: login state between start and callback lives in an encrypted 10-minute cookie, not a table.** A replayed callback is stopped by the provider's single-use code and the expiry. Alternative: a server-side table marking each login state used. Commit `055ec46`.
 
 ## Waiting on Ali
 
@@ -311,6 +320,7 @@ Task 5A:
 - The API build (`pnpm --filter @visionsis/api build`) and a boot of the built API were checked by hand in Task 4; CI does not build it yet.
 - The argon2 library loads its prebuilt binary on this Windows machine. The deployment platform is not chosen yet, so it is not checked there, and the build has no compile fallback.
 - Response timing was checked as the same steps and one password check on every refusal path, not by measuring time.
+- Single sign-on was tested only against a local mock provider written from the OpenID Connect specifications: not verified against the live vendor (Microsoft Entra ID, Google).
 - The pool wait limit's test uses a 200 ms limit with a 2 s margin; it passed 20 of 20 runs under load here, but a very slow CI machine is where it would fail first.
 
 ## Known gaps
@@ -408,3 +418,12 @@ Deferred small findings from Task 7 review:
 - The gate of 4 is per process (N processes use up to 4N connections), its queue has no size cap, it costs about a fifth of peak sign-in speed, and a code check waits behind queued password checks (9 s behind 500 sign-ins measured).
 - Two gate tests suggested by the reviewer, both test-only: a unit case for a gate that counts a handed-over place as free, and a held-check test that catches a gate placed inside the transaction.
 - A few minor guards have no test: `expires_at > now` in the session mark, the lock re-check in sign-in's multi-factor branch.
+
+Deferred small findings from Task 8 review:
+
+- Discovery and the provider's signing keys are fetched on every sign-in (up to three requests of 10 s each per callback); provider responses have no size limit. Cache and limit before a real school goes live.
+- An `https` issuer may be any host, including private addresses; validate it in the provider setup screen.
+- No allowed email domain per provider: with Google, a client open to any Google account lets any verified Google address sign in if it matches an account and membership.
+- Two database rules of `session.auth_method` (its check constraint and the app role having no update on it) are not pinned by a test; the code fails closed without them.
+- The `iat` age check uses the clock reading taken before the provider requests (at most about 30 s wider). An unreachable provider logs `TypeError` with no code.
+- The login-state cookie shares the global encryption key with multi-factor secrets; its strict parser refuses anything else, but a purpose label in the bound data would be cleaner. The redirect address never carries a port.

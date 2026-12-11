@@ -372,9 +372,9 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: `GET /api/v1/auth/oidc/start` → redirect to the provider with state, nonce and PKCE; `GET /api/v1/auth/oidc/callback` → creates the session and redirects to `/`.
 - The account is matched by verified email. No membership at this institution means `403` and no account is created. A provider-authenticated session counts as MFA-verified.
 
-- [ ] **Step 1: Write the failing tests:** happy path signs in a member; state mismatch returns 400; unverified email returns 403; a valid identity with no membership returns 403 and creates nothing; the provider row of one institution is never used on another host.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement with `openid-client`.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: per-institution single sign-on`
+- [x] **Step 1: Write the failing tests:** happy path signs in a member; state mismatch returns 400; unverified email returns 403; a valid identity with no membership returns 403 and creates nothing; the provider row of one institution is never used on another host.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement with `openid-client`.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: per-institution single sign-on`
 
 ### Task 9: Permissions, roles and scope
 
