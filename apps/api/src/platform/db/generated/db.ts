@@ -51,6 +51,7 @@ export interface PlatformInstitution {
   branding: Generated<Json>;
   created_at: Generated<Timestamp>;
   currency: string;
+  custom_domain: string | null;
   id: Generated<string>;
   locale: string;
   name: string;

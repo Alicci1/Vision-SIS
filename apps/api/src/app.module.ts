@@ -1,0 +1,59 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  Module,
+  NotFoundException,
+  type DynamicModule,
+  type INestApplication,
+} from '@nestjs/common';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import type { AppConfig } from './config/config';
+import { DbModule } from './platform/db/db.module';
+import { ErrorFilter } from './platform/http/error.filter';
+import { createValidationPipe } from './platform/http/validation.pipe';
+import { TenancyModule } from './platform/tenancy/tenancy.module';
+
+/** Every route is served under this prefix. */
+export const API_PREFIX = 'api/v1';
+const API_ROOT = `/${API_PREFIX}`;
+
+/** The whole API for one configuration. main.ts builds it from the environment, tests from loadConfig. */
+@Module({})
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- a NestJS root module is a class that only builds its dynamic module
+export class AppModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        DbModule.forRoot({ url: config.DATABASE_URL }),
+        TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
+      ],
+      providers: [
+        { provide: APP_FILTER, useClass: ErrorFilter },
+        { provide: APP_PIPE, useFactory: createValidationPipe },
+      ],
+    };
+  }
+}
+
+/**
+ * Nothing is served outside the API prefix, and Nest answers unknown paths in the error shape only under it.
+ * So every other path is passed on as a not-found error, which the global error filter answers.
+ */
+function rejectOutsideApi(
+  req: IncomingMessage,
+  _res: ServerResponse,
+  next: (error?: unknown) => void,
+): void {
+  const [path = ''] = (req.url ?? '').split('?');
+  if (path === API_ROOT || path.startsWith(`${API_ROOT}/`)) {
+    next();
+    return;
+  }
+  next(new NotFoundException());
+}
+
+/** Application settings that live outside the module tree. main.ts and the tests both apply them, before init. */
+export function configureApp(app: INestApplication): void {
+  app.setGlobalPrefix(API_PREFIX);
+  app.use(rejectOutsideApi);
+}

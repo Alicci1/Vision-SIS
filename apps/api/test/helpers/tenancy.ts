@@ -4,6 +4,7 @@ import type { SystemDb } from '../../src/platform/db/system-db';
 import type { TenantDb } from '../../src/platform/db/tenant-db';
 import type { RequestContext, Tx } from '../../src/platform/db/types';
 import { parseInstitutionId, type InstitutionId } from '../../src/platform/ids';
+import type { InstitutionStatus } from '../../src/platform/tenancy/institution';
 
 const TEST_ACTOR = 'system:test';
 const TEST_TIME_ZONE = 'America/Los_Angeles';
@@ -101,6 +102,24 @@ export async function seedInstitution(
       .executeTakeFirstOrThrow(),
   );
   return { id: parseInstitutionId(row.id), slug: row.slug };
+}
+
+/** Changes an institution's status through SystemDb, as the app role. Throws when no institution has the slug. */
+export async function setInstitutionStatus(
+  systemDb: SystemDb,
+  slug: string,
+  status: InstitutionStatus,
+): Promise<void> {
+  await systemDb.run(async (trx) => {
+    const result = await trx
+      .updateTable('platform.institution')
+      .set({ status })
+      .where('slug', '=', slug)
+      .executeTakeFirstOrThrow();
+    if (result.numUpdatedRows !== 1n) {
+      throw new Error(`No institution with slug ${slug}`);
+    }
+  });
 }
 
 /** Two institutions with one campus each, every row written as the app role. */

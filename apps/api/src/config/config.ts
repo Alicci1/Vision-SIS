@@ -1,18 +1,35 @@
 import { z } from 'zod';
+import { isHostname } from '../platform/tenancy/host';
 
 const FILE_STORES = ['local', 's3'] as const;
 const DEFAULT_BASE_DOMAIN = 'test.local';
+const DEFAULT_PORT = 3000;
+const MIN_PORT = 1;
+const MAX_PORT = 65_535;
 
 /** An empty variable (as in .env.example) counts as not set. */
-const optionalText = z.preprocess(
-  (value) => (value === '' ? undefined : value),
-  z.string().min(1).optional(),
+function emptyAsUnset(value: unknown): unknown {
+  return value === '' ? undefined : value;
+}
+
+const optionalText = z.preprocess(emptyAsUnset, z.string().min(1).optional());
+
+// Request hosts are compared with it exactly, so it is held the way they are: a lowercase hostname.
+const baseDomain = z
+  .string()
+  .toLowerCase()
+  .refine(isHostname, 'must be a hostname such as test.local, with no port and no trailing dot');
+
+const port = z.preprocess(
+  emptyAsUnset,
+  z.coerce.number().int().min(MIN_PORT).max(MAX_PORT).default(DEFAULT_PORT),
 );
 
 const configSchema = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_URL_MIGRATOR: z.string().min(1),
-  BASE_DOMAIN: z.string().min(1).default(DEFAULT_BASE_DOMAIN),
+  BASE_DOMAIN: baseDomain.default(DEFAULT_BASE_DOMAIN),
+  PORT: port,
   VISIONSIS_MASTER_KEY: z.string().min(1),
   FILE_STORE: z.enum(FILE_STORES).default('local'),
   S3_ENDPOINT: optionalText,
