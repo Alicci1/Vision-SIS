@@ -6,10 +6,12 @@
 // committed. The global log records each change. A sign-in lockout does not end sessions, or anyone could sign a
 // person out by guessing wrong. The test clock never moves here: the order comes from the counter, not from time.
 import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { accountActor, type Actor } from '../src/platform/actor';
 import type { AccountService } from '../src/platform/auth/account.service';
+import type { Tx } from '../src/platform/db/types';
 import { parseAccountId, type AccountId } from '../src/platform/ids';
 import { bodyOf } from './helpers/app';
 import { GLOBAL_LOG, loggedChanges } from './helpers/audit-log';
@@ -206,21 +208,32 @@ describe('ending sessions at every school', () => {
     await getMe(fx.api, CCI_HOST, after).expect(200);
   });
 
+  // Two guards. The app role may not write the counter at all (Ali's decision), and the trigger refuses a decrease
+  // even from the table's owner, which the role's privileges do not limit.
   it('refuses to move the counter back, which would bring ended sessions back', async () => {
     const ada = await createMember(fx, [fx.cci]);
     const old = await signIn(fx.api, CCI_HOST, ada);
     await fx.accounts.endAllSessions(accountActor(ada.id), ada.id);
+    async function lowerCounter(trx: Tx): Promise<void> {
+      await trx
+        .updateTable('platform.account')
+        .set({ session_epoch: '0' })
+        .where('id', '=', ada.id)
+        .execute();
+    }
+    await expect(fx.systemDb.run(lowerCounter, { actor: TEST_ACTOR })).rejects.toThrow(
+      /permission denied|session epoch cannot go down/,
+    );
+    // As the owner, with an actor the audit trigger accepts, so only the never-decrease trigger is left to refuse.
     await expect(
-      fx.systemDb.run(
-        (trx) =>
-          trx
-            .updateTable('platform.account')
-            .set({ session_epoch: '0' })
-            .where('id', '=', ada.id)
-            .execute(),
+      fx.superuserDb.run(
+        async (trx) => {
+          await sql`set local role visionsis_migrator`.execute(trx);
+          await lowerCounter(trx);
+        },
         { actor: TEST_ACTOR },
       ),
-    ).rejects.toThrow(/session epoch cannot go down/);
+    ).rejects.toThrow(/^session epoch cannot go down$/);
     expect(await accountEpoch(ada.id)).toBe(1);
     await expectSignedOut(CCI_HOST, old);
   });
