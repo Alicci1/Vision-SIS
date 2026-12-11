@@ -4,12 +4,57 @@ This file is how a new session picks up the work. Trust the repository over this
 
 ## Where the work stands
 
-- **Mode:** STOP_AT_PHASE_END
+- **Mode:** CONTINUE_THROUGH_PHASES, NEVER WAIT (from Ali, 2026-12-10; replaces STOP_AT_PHASE_END). The rules are under "Operating rules" below.
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
 - **Last finished task:** Phase 0, Task 5A: Global audit log (commit `be72c9b`)
-- **Next task:** Phase 0, Task 6: Encryption and per-institution keys
+- **Next task:** Phase 0, Task 5B: Follow-ups to Task 5A (Ali's item 6), then Task 6: Encryption and per-institution keys
+
+## Operating rules (from Ali, 2026-12-10)
+
+Re-read this section after any compaction or new session. KICKOFF-PROMPT.md, CLAUDE.md and docs/CODE-RULES.md still apply, changed as follows.
+
+1. Never wait for Ali. Do not stop between tasks or phases, and do not ask for a new session. After compaction, re-read this file and the current plan, then carry on. Keep this file current after every task.
+2. When a decision is needed, decide. Choose the option that best fits the approved design, is easiest to change later, and is the safer one. Record it under "Decided for Ali, to confirm" with the alternatives and the commit.
+3. When something only Ali can supply is missing (vendor credentials or test accounts, hosting, domains, paid services, legal facts), build against a local fake written from the vendor's current documentation, list it under "Not verified" as "not verified against the live vendor", and continue.
+4. A task that cannot be finished (three review rounds without approval, or a check that keeps failing for an unexplained reason): revert its unfinished changes so main stays green, record it under "Blocked tasks" with what was tried, and move to the next task that does not depend on it. Return to blocked tasks at the end of the phase with a fresh implementer. Stop only if no remaining task can proceed.
+5. Never, whatever happens (skip, log and continue):
+   - weaken, skip or delete a test, or loosen tsconfig, ESLint, the boundary check or the table-rules test;
+   - commit with a failing check;
+   - force-push, rewrite pushed history, or delete data;
+   - touch anything outside this repository;
+   - put secrets or real student data in the repository;
+   - sign up for or pay for any service.
+
+   A test may change only when an approved or recorded decision changed the behaviour it describes. That change goes in its own commit naming the decision, and the reviewer confirms the test is not weaker.
+6. Before Task 6:
+   - Show the before and after of the two Task 5 tests changed in Task 5A, with a fresh review confirming neither is weaker.
+   - Make the session counter changeable only through a database function that adds one, with a test that a direct update is refused. (Task 5B.)
+7. At the end of each phase:
+   - run the "Done when" commands and the whole-phase review, and fix what it finds;
+   - tag `phase-N-done` and push;
+   - write the phase report to `docs/reports/phase-N.md`;
+   - turn that phase's "Known gaps" into a short hardening plan and build it;
+   - write the next phase's plan and start it, without waiting for Ali to read the report.
+8. Reporting: no long messages. After each task, append one line to "Task log": task, commit, tests passed and failed, review rounds. Everything Ali needs to check later lives here, under "Decided for Ali, to confirm", "Not verified", "Blocked tasks" and "Known gaps".
+
+Models: implementers on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine; every reviewer on Fable.
+
+## Task log
+
+One line per finished task: task, commit, tests passed and failed at the full check, review rounds.
+
+- Phase 0 Task 1, repository, tooling and checks: `812c69b`; unit 16 passed, 0 failed; int 3 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 2, tenancy core: `cc9042b`; unit 16 passed, 0 failed; int 25 passed, 0 failed; 3 review rounds.
+- Phase 0 Task 3, audit and table-rules test: `eb415bd`; unit 16 passed, 0 failed; int 52 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 4, institution from request host: `7cdf657`; unit 91 passed, 0 failed; int 101 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 5, accounts and local sign-in: `feb1edc`; unit 144 passed, 0 failed; int 173 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 5A, global audit log: `be72c9b`; unit 144 passed, 0 failed; int 233 passed, 0 failed; 2 review rounds.
+
+## Blocked tasks
+
+None.
 
 ## Carry into upcoming tasks
 
@@ -18,7 +63,7 @@ Things an earlier task or review left for a later task. Hand each to that task's
 - **Task 6 (encryption):**
   - `platform.institution_key` holds `institution_id`, so it is a school-owned table created through `platform.enable_tenant_table(t, secret_columns)` with an `id uuid` key, and `wrapped_key` declared secret.
   - The key is created inside `TenantDb.run` with actor `system:crypto`.
-  - The migration takes the next free number, `0008`.
+  - The migration takes the next free number, `0009` (Task 5B uses `0008`).
 - **Task 7 (multi-factor):**
   - `mfa_secret_enc` is already declared secret on `platform.account`. The app role has no update on it yet, so Task 7 grants it.
   - A multi-factor reset must call `AccountService.endAllSessions`.
@@ -64,16 +109,75 @@ From the build order in section 10 of the architecture design.
 | 13 | K-12 pack | not started | |
 | 14 | Resources | not started | |
 
+## Decided for Ali, to confirm
+
+Decisions taken without waiting, under operating rule 2. Each names the alternatives and the commit.
+
+- **Built-in accounting scope (default set by Ali, 2026-12-10):** student money only: chart of accounts, automatic journals, deposits and bank matching, period close, reports. No vendor bills, payroll or expenses. Alternative: a full general ledger with bills, payroll and expenses. (Phase 6 plan)
+- **Orbund at CCI (default set by Ali):** VisionSIS runs beside Orbund and is loaded through the import engine; nothing writes to Orbund. Alternatives: a pilot with one program, or replacing Orbund on a date. (Phase 3 plan)
+- **Regulators (default set by Ali):** assume ACCET, the California BPPE and the BVNPT. Refund and reporting rules are versioned rule packs, so others can be added. Alternative: wait for the confirmed list. (Phases 6 and 8 plans)
+- **CourseKey (default set by Ali):** only the general attendance-source API; no CourseKey-specific code. Alternative: a CourseKey connector. (Phase 4 plan)
+- **Two Task 5 tests changed in Task 5A without a separate commit.** Ali's decision that sessions are not audited reversed what they asserted. The change was inside `be72c9b`, not its own commit as operating rule 5 now asks; pushed history is not rewritten. The before and after are under Task 5B below. Alternative: none now (history is never rewritten).
+
+### Task 5B: the two Task 5 tests changed in Task 5A, before and after
+
+Both are in `apps/api/test/auth-session.int.spec.ts`. They changed in `be72c9b` (diff from `e113dff`) because Ali decided sessions are not audited row by row. A fixture in a third test also gained `account_epoch: '0'`, a value the new column requires; no assertion of that test changed.
+
+**Test 1: "stores only a hash of the token, in the session and in the audit log"**
+
+Before:
+
+```ts
+const audit = await query(fx.testDb.adminUrl,
+  `select old_row::text as old, new_row::text as new from audit.change_log
+   where table_name = 'platform.session' and new_row->>'account_id' = $1`, [ada.id]);
+expect(audit.rows).toHaveLength(2);
+const stored = JSON.stringify([sessions.rows[0]?.['row'], audit.rows]);
+// then: the token in base64url, hex and base64 appears nowhere in `stored`
+```
+
+After:
+
+```ts
+const audit = await query(fx.testDb.adminUrl,
+  `select table_name as "tableName", to_jsonb(e)::text as entry from audit.change_log e
+   union all
+   select table_name, to_jsonb(g)::text from audit.global_change_log g`);
+expect(audit.rows.filter((entry) => entry['tableName'] === 'platform.session')).toEqual([]);
+const stored = JSON.stringify([sessions.rows[0]?.['row'], audit.rows]);
+// then: the token in base64url, hex and base64 appears nowhere in `stored` (unchanged)
+```
+
+- Before, it proved that the session row stores only the token's hash, that the school log held exactly two session entries, and that the token appeared in none of them.
+- Now, it proves that the session row stores only the token's hash, that neither log holds any session entry, and that the token appears in no entry of either log: the whole of both logs, not just session entries.
+
+**Test 2: "records the account as the actor of its session starting and ending"**, renamed **"records no audit entry when a session starts and ends"**
+
+Before:
+
+```ts
+// sign in, then sign out (204), then read audit.change_log entries for platform.session of this account
+expect(rows).toEqual([
+  { action: 'insert', actor: `account:${ada.id}`, revoked: false },
+  { action: 'update', actor: `account:${ada.id}`, revoked: true },
+]);
+```
+
+After:
+
+```ts
+// the same sign-in, the same sign-out (204), the same query
+expect(rows).toEqual([]);
+```
+
+- Before, it proved that starting and ending a session were audited, with the account as the actor.
+- Now, it proves that starting and ending a session leave no audit entry, as Ali decided. The sign-in and the 204 sign-out still run first, so the writes it looks for really happened.
+
+Review of whether either test is weaker: see the Task 5B line in "Task log".
+
 ## Waiting on Ali
 
-No open questions.
-
-Known open decisions, not yet blocking (build around them, stop when reached):
-
-- How far built-in accounting goes: student money only, or also bills, payroll and expenses. Blocks Phase 6 scope.
-- Whether VisionSIS runs beside Orbund at CCI, pilots with one program, or replaces it on a date.
-- Which accreditors and state boards CCI answers to. Blocks Phase 6 billing rules and Phase 8 compliance reports.
-- Whether CourseKey stays as an attendance source. Blocks CourseKey work in Phase 4.
+Nothing. Under operating rule 2, decisions go to "Decided for Ali, to confirm" instead.
 
 ## Decisions made while building
 
@@ -160,7 +264,7 @@ Task 5:
 - Every API response carries `Cache-Control: no-store`, because responses hold personal data. (`feb1edc`)
 - "Who made this change" has helpers for each kind (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`). The audit trigger now also refuses any actor with characters other than visible ASCII (migration `0006_actor_format.sql`). (`feb1edc`)
 - Until Task 7 and Task 9, sign-in never asks for multi-factor and `/auth/me` returns no permissions. (`feb1edc`)
-- Migration numbers in the plan are names, not reservations: each task takes the next free number (Task 5A is `0007`, Task 6 `0008`). (no commit)
+- Migration numbers in the plan are names, not reservations: each task takes the next free number (Task 5A is `0007`, Task 5B `0008`, Task 6 `0009`). (no commit)
 
 Task 5A:
 

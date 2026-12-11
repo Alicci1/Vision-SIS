@@ -293,6 +293,34 @@ it('does not bring old sessions back when a disabled account is enabled again', 
 - [x] **Step 5: Run.** Expected: PASS, with every existing test passing unchanged.
 - [x] **Step 6: Commit.** `feat: global audit log`
 
+### Task 5B: Follow-ups to Task 5A
+
+Added at Ali's instruction (item 6 of his 2026-12-10 operating rules), before Task 6.
+
+**Part 1, the two changed tests.** `docs/PROGRESS.md` shows the before and after of the two Task 5 tests changed in Task 5A, with one line each on what they proved before and prove now. A fresh reviewer confirms that neither is weaker. If one is, the stronger assertion is restored in its own commit that names the decision.
+
+**Part 2, the session counter.**
+
+**Files:**
+- Create: `apps/api/db/migrations/0008_session_epoch_function.sql`
+- Modify: `apps/api/src/platform/auth/account.service.ts`
+- Test: `apps/api/test/auth-end-sessions.int.spec.ts` (or the spec that already covers ending sessions)
+
+**Interfaces:**
+- Produces: the app role loses UPDATE on `platform.account.session_epoch`. The counter changes only through a database function, for example `platform.end_account_sessions(account_id uuid)`, which adds exactly one. The function is SECURITY DEFINER, owned by the migrator, with a fixed `search_path`; only the app role may execute it.
+- The change is still audited in the global log with the caller's actor, and the global audit trigger's actor rules still apply.
+- `changePassword` and `setStatus(…, 'disabled')` keep their effect in one transaction. Sign-in reads the hash, status and counter in one query, so it sees either all old or all new values.
+- This closes the Task 5A gap in which the app role could set the counter to any higher value.
+
+- [ ] **Step 1: Write the failing tests:**
+  - a direct `update platform.account set session_epoch = …` as the app role is refused;
+  - the function adds exactly one, is audited with the caller's actor, and refuses a call with no actor;
+  - every existing ending-sessions test still passes.
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Write `0008_session_epoch_function.sql`** and use the function from `AccountService`.
+- [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 5: Commit.** `fix: change the session counter only through a database function`
+
 ### Task 6: Encryption and per-institution keys
 
 **Files:**
