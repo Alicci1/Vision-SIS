@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 4: Resolving the institution for a request (commit `7cdf657`)
-- **Next task:** Phase 0, Task 5: Accounts, memberships and local sign-in (building), then Task 5A: Global audit log
+- **Last finished task:** Phase 0, Task 5: Accounts, memberships and local sign-in (commit `feb1edc`)
+- **Next task:** Phase 0, Task 5A: Global audit log
 
 ## Phases
 
@@ -17,7 +17,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (4 of 17 tasks done; Task 5A added) | |
+| 0 | Foundation | building (5 of 17 tasks done; Task 5A added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -114,10 +114,29 @@ Task 4:
 - The API creates its own HTTP server so that a request with no Host header gets the standard 404. It does not use NestJS's built-in HTTPS or close-on-shutdown options; HTTPS is expected to end at the proxy in front of the API. (`7cdf657`)
 - SWC compiles the API and the tests, because NestJS needs decorator metadata. `PORT` joins the config (default 3000). An unexpected error, a database error included, returns 500 with no detail; the log gets the method, the path without its query string, and the stack, never the body. (`7cdf657`)
 
+Task 5:
+
+- Sign-in accounts live in the global `platform.account` (email compared without regard to case, password hash, multi-factor secret, operator flag, status `active` or `disabled`). A membership links an account to a school and is row-protected by school, with status `active` or `suspended`. (`feb1edc`)
+- Sessions are row-protected by school and read only after the school is known from the address, so a session from one school is invisible at another, inside the database as well as in code. A session can exist only for a member of that school (composite foreign key). (`feb1edc`)
+- The sign-in cookie is `__Host-vsid` (the plan said `vsid`). The prefix makes the browser keep it for exactly one address. It is httpOnly, Secure, SameSite=Lax, Path=/ and lasts 12 hours. It carries a random 256-bit token; the database stores only the token's SHA-256, never the token, because audit rows copy whole rows. Every sign-in issues a new token. (`feb1edc`)
+- Every refused sign-in (unknown email, wrong password, not a member, suspended, disabled, locked) gets the same 401, with identical headers, and runs exactly one password check, so responses and timing do not reveal which emails exist. Passwords are hashed with argon2id. (`feb1edc`)
+- Sign-in throttle, following Ali's notes:
+  - It is keyed on the SHA-256 of the trimmed, lowercased email, whether or not an account exists, and stores no address.
+  - Five failures within any 15 minutes lock that email for 15 minutes.
+  - A correct password without membership neither counts nor resets; a success resets.
+  - The count is updated in one statement, so simultaneous attempts are counted correctly. (`feb1edc`)
+- Control characters inside an email are refused with 400 before any password check. Spaces, tabs and line breaks at either end are trimmed, as the normalisation says. (`feb1edc`)
+- Every API response carries `Cache-Control: no-store`, because responses hold personal data. (`feb1edc`)
+- "Who made this change" has helpers for each kind (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`). The audit trigger now also refuses any actor with characters other than visible ASCII (migration `0006_actor_format.sql`). (`feb1edc`)
+- Until Task 7 and Task 9, sign-in never asks for multi-factor and `/auth/me` returns no permissions. (`feb1edc`)
+- Migration numbers in the plan are names, not reservations: each task takes the next free number (Task 5A is `0007`, Task 6 `0008`). (no commit)
+
 ## Not verified
 
 - The CI workflow (`.github/workflows/ci.yml`) has not been seen running on GitHub yet; all checks pass locally.
 - The API build (`pnpm --filter @visionsis/api build`) and a boot of the built API were checked by hand in Task 4; CI does not build it yet.
+- The argon2 library loads its prebuilt binary on this Windows machine. The deployment platform is not chosen yet, so it is not checked there, and the build has no compile fallback.
+- Response timing was checked as the same steps and one password check on every refusal path, not by measuring time.
 
 ## Known gaps
 
@@ -165,3 +184,13 @@ From Ali's answer to question 1 and his follow-ups:
 - The sign-in throttle keeps one row per distinct email ever submitted, including emails with no account, so it grows. It stores only a SHA-256 of each email, never the address. It needs a cleanup job once jobs exist (Task 12).
 - The sign-in routes have no request limit per network address. Anyone can add throttle rows by submitting random emails, and can lock a real person out for 15 minutes by failing five times with their email. Task 12's cleanup job handles the growth. A per-address request limit on the sign-in routes should come with that job or in the first hardening pass.
 - The throttle's email hash has no key, so someone holding a copy of the table could test a list of guessed addresses against it. A keyed hash (HMAC with a server secret, after Task 6 adds keys) would close that; decide in the same hardening pass.
+
+Deferred small findings from Task 5 review:
+
+- The `__Host-` cookie needs HTTPS, so Task 16's browser tests against `*.test.local` must run over HTTPS or use another reviewed set-up.
+- An account stored with an email that has non-English capital letters (for example `İpek`) can be refused when typed exactly as stored. Task 10 must store accounts with the same normalised email the sign-in uses.
+- When a school suspends a membership, that person's sessions there are refused, but they work again if the membership is restored. Whoever builds membership suspension should end those sessions. (Task 5A covers a disabled account.)
+- The type of `import.meta.glob` is visible to all API source because one TypeScript project covers source and tests; a separate test project or a lint rule would close it.
+- Some validation messages name the wrong rule (a number as email says "must not contain a control character"; a missing password names the length limit).
+- The throttle's concurrency test checks the responses and the lock but not the stored row; a manual probe confirmed the row.
+- `apps/api/test/helpers/auth.ts` is 268 lines; split the cookie and HTTP helpers on the next addition.

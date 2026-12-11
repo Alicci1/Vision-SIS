@@ -210,7 +210,7 @@ it('returns 404 for a suspended institution', async () => { await suspend('cci')
 - Produces: `AuthGuard` sets `ctx.accountId` and `ctx.actor = 'account:<id>'`; it rejects a session whose `institution_id` differs from the resolved institution.
 - Passwords are hashed with argon2id. Sign-in failures return the same `401` body for unknown email, wrong password and no membership. Five failures in 15 minutes lock the account for 15 minutes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('signs in a member and returns me', async () => { /* sign-in at cci host → 200; GET me → email, institution.slug 'cci' */ });
@@ -223,10 +223,10 @@ it('locks after five failures', async () => { /* 5 × 401, then correct password
 it('sign-out revokes the session', async () => { /* me → 401 afterwards */ });
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Write the migration and implement services, controller and guard.**
-- [ ] **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: accounts, memberships and local sign-in`
+- [x] **Step 2: Run.** Expected: FAIL.
+- [x] **Step 3: Write the migration and implement services, controller and guard.**
+- [x] **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: accounts, memberships and local sign-in`
 
 ### Task 5A: Global audit log
 
