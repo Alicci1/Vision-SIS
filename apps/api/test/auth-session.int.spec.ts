@@ -192,8 +192,19 @@ describe('sessions', () => {
 
   it('records no audit entry when a session starts and ends', async () => {
     const ada = await createMember(fx, [fx.cci]);
+    // The session row itself shows the start and the end, so the empty log below is not empty for want of writes.
+    const sessionRows = async (): Promise<Record<string, unknown>[]> =>
+      (
+        await query(
+          fx.testDb.adminUrl,
+          'select revoked_at is not null as revoked from platform.session where account_id = $1',
+          [ada.id],
+        )
+      ).rows;
     const cookie = await signIn(fx.api, CCI_HOST, ada);
+    expect(await sessionRows()).toEqual([{ revoked: false }]);
     await postSignOut(fx.api, CCI_HOST, cookie).expect(204);
+    expect(await sessionRows()).toEqual([{ revoked: true }]);
     const { rows } = await query(
       fx.testDb.adminUrl,
       `select action, actor, new_row->>'revoked_at' is not null as revoked from audit.change_log
