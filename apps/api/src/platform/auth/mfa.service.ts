@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
-import { accountActor } from '../actor';
 import { Clock } from '../clock/clock';
 import { Crypto } from '../crypto/crypto.service';
 import { SystemDb } from '../db/system-db';
 import { TenantDb } from '../db/tenant-db';
 import type { RequestContext, Tx } from '../db/types';
 import type { AccountId, SessionId } from '../ids';
-import type { AccountSummary } from './account.service';
 import { base32Decode, base32Encode } from './base32';
 import { normaliseEmail } from './email-key';
 import { SignInThrottleService, type AttemptOutcome } from './sign-in-throttle.service';
@@ -42,9 +40,11 @@ export class MfaService {
   /**
    * Starts an enrolment, or starts it again before it is confirmed, with a new secret that replaces any pending one.
    * Null when the account has confirmed an enrolment: holding the password alone must never replace a second factor.
-   * Recorded in the global audit log as the account's own act, with the secret only as changed.
+   * Recorded in the global audit log as the session's act (account:<id>, or operator:<id> under a support grant), with
+   * the secret only as changed.
    */
-  async enroll(account: AccountSummary): Promise<MfaEnrolment | null> {
+  async enroll(signedIn: SignedIn): Promise<MfaEnrolment | null> {
+    const { account } = signedIn;
     const secret = base32Encode(newTotpSecret());
     const sealed = this.crypto.encryptGlobal(secret);
     // One statement, conditional on the enrolment being unconfirmed, so a confirmation at the same moment wins.
@@ -57,7 +57,7 @@ export class MfaService {
           .where('mfa_enrolled_at', 'is', null)
           .returning('id')
           .executeTakeFirst(),
-      { actor: accountActor(account.id) },
+      { actor: signedIn.actor },
     );
     return updated === undefined ? null : { secret, otpauthUrl: otpauthUrl(account.email, secret) };
   }
@@ -79,14 +79,14 @@ export class MfaService {
     const taken = await this.throttle.attempt(
       normaliseEmail(signedIn.account.email),
       async (trx) => ({ outcome: await this.takeCode(trx, accountId, code, now) }),
-      { actor: accountActor(accountId) },
+      { actor: signedIn.actor },
     );
     // Null while the email is locked.
     return taken?.outcome === 'succeeded' ? this.markVerified(ctx, signedIn.sessionId, now) : false;
   }
 
   /**
-   * The first step, inside the throttle's attempt, a global transaction recorded under the account's actor: reads the
+   * The first step, inside the throttle's attempt, a global transaction recorded under the session's actor: reads the
    * secret, checks the code, and on success moves the last accepted step forward, which spends the code, and confirms
    * a pending enrolment. Succeeded for a code taken, failed for a wrong or reused one, and uncounted when there is no
    * secret: no code could have been right, so nothing was guessed.

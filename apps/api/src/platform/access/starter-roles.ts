@@ -10,8 +10,11 @@ interface StarterRole {
   readonly permissions: readonly PermissionKey[];
 }
 
+/** The starter role that holds every key. The operator command assigns it to a new school's first administrator. */
+export const INSTITUTION_ADMINISTRATOR = 'Institution administrator';
+
 const STARTER_ROLES: readonly StarterRole[] = [
-  { name: 'Institution administrator', requiresMfa: true, permissions: PERMISSIONS },
+  { name: INSTITUTION_ADMINISTRATOR, requiresMfa: true, permissions: PERMISSIONS },
   { name: 'Registrar', requiresMfa: true, permissions: [] },
   { name: 'Business office', requiresMfa: true, permissions: [] },
   { name: 'Program director', requiresMfa: true, permissions: [] },

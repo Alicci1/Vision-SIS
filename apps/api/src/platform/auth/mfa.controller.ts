@@ -55,7 +55,7 @@ export class MfaController {
     description: 'The account has already confirmed an enrolment, which this route never replaces.',
   })
   async enroll(@Req() req: IncomingMessage): Promise<MfaEnrollResponse> {
-    const enrolment = await this.mfa.enroll(getSignedIn(req).account);
+    const enrolment = await this.mfa.enroll(getSignedIn(req));
     if (enrolment === null) {
       throw new ApiError(HttpStatus.CONFLICT, MFA_ALREADY_ENROLLED);
     }

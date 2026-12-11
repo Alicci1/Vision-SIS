@@ -22,7 +22,12 @@ import { ApiError, ErrorResponse } from '../http/error-response';
 import { getContext, getInstitution } from '../tenancy/request-context';
 import { AllowBeforeMfa } from './allow-before-mfa';
 import { AuthGuard } from './auth.guard';
-import { MeAccountResponse, MeInstitutionResponse, MeResponse } from './me.response';
+import {
+  MeAccountResponse,
+  MeInstitutionResponse,
+  MeResponse,
+  MeSupportGrantResponse,
+} from './me.response';
 import { clearSessionCookie, setSessionCookie } from './session-cookie';
 import { SessionService } from './session.service';
 import { SignInRequest } from './sign-in.request';
@@ -90,7 +95,7 @@ export class AuthController {
   @ApiUnauthorizedResponse({ type: ErrorResponse, description: NOT_SIGNED_IN })
   @ApiForbiddenResponse({ type: ErrorResponse, description: MFA_NOT_PASSED })
   async me(@Req() req: IncomingMessage): Promise<MeResponse> {
-    const { account } = getSignedIn(req);
+    const { account, standing } = getSignedIn(req);
     const institution = getInstitution(req);
     return new MeResponse({
       account: new MeAccountResponse({ id: account.id, email: account.email }),
@@ -100,6 +105,14 @@ export class AuthController {
         name: institution.name,
       }),
       permissions: await this.access.permissionsOf(getContext(req)),
+      ...(standing.kind === 'operator'
+        ? {
+            supportGrant: new MeSupportGrantResponse({
+              id: standing.grant.id,
+              expiresAt: standing.grant.expiresAt.toISOString(),
+            }),
+          }
+        : {}),
     });
   }
 }

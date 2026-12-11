@@ -81,9 +81,16 @@ const configSchema = baseSchema.superRefine((config, ctx) => {
 });
 
 const migratorConfigSchema = baseSchema.pick({ DATABASE_URL_MIGRATOR: true });
+// The operator command line connects as the table owner, prints links under the base domain, and makes data keys.
+const operatorConfigSchema = baseSchema.pick({
+  DATABASE_URL_MIGRATOR: true,
+  BASE_DOMAIN: true,
+  VISIONSIS_MASTER_KEY: true,
+});
 
 export type AppConfig = z.infer<typeof configSchema>;
 export type MigratorConfig = z.infer<typeof migratorConfigSchema>;
+export type OperatorConfig = z.infer<typeof operatorConfigSchema>;
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
 function describeIssues(error: z.ZodError): string {
@@ -108,6 +115,15 @@ export function loadMigratorConfig(env: EnvSource): MigratorConfig {
   return result.data;
 }
 
+/** The operator command line needs the owner connection, the base domain and the master key. */
+export function loadOperatorConfig(env: EnvSource): OperatorConfig {
+  const result = operatorConfigSchema.safeParse(env);
+  if (!result.success) {
+    throw new Error(`Invalid configuration: ${describeIssues(result.error)}`);
+  }
+  return result.data;
+}
+
 /** The only place the process environment is read. Call once at start-up. */
 export function readConfig(): AppConfig {
   return loadConfig(process.env);
@@ -116,4 +132,9 @@ export function readConfig(): AppConfig {
 /** The only other reader of the process environment: the migration command line. */
 export function readMigratorConfig(): MigratorConfig {
   return loadMigratorConfig(process.env);
+}
+
+/** The operator command line's reader of the process environment. */
+export function readOperatorConfig(): OperatorConfig {
+  return loadOperatorConfig(process.env);
 }

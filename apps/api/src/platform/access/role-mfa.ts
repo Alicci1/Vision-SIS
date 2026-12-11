@@ -4,10 +4,11 @@ import type { DB } from '../db/generated/db';
 /**
  * True, in SQL, when the membership holds a live role that requires multi-factor sign-in through a live assignment, at
  * any scope but an archived campus. Selected inside the query that needs it (the session check on every request, and
- * the sign-in), so a change to a member's roles applies to their next request.
+ * the sign-in), so a change to a member's roles applies to their next request. False for no membership (null), as for
+ * an operator's session.
  */
 export function rolesRequireMfa(
-  membershipId: Expression<string>,
+  membershipId: Expression<string | null>,
 ): ExpressionWrapper<DB, never, SqlBool> {
   const eb = expressionBuilder<DB>();
   return eb.exists(

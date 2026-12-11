@@ -5,12 +5,19 @@ import { normaliseEmail } from './email-key';
 import { MembershipService } from './membership.service';
 import { isMfaRequired } from './mfa-requirement';
 import { PasswordHasher } from './password-hasher';
+import type { SessionStanding } from './session-standing';
 import { SessionService } from './session.service';
 import { SignInThrottleService, type CheckedAttempt } from './sign-in-throttle.service';
 
 /** A password checked inside the throttle: the account's credentials when it was right. */
 interface PasswordCheck extends CheckedAttempt {
   readonly credentials: PasswordCredentials | null;
+}
+
+/** What a right password lets the account in as here, and whether its roles here require a second factor. */
+interface Entry {
+  readonly standing: SessionStanding;
+  readonly rolesRequireMfa: boolean;
 }
 
 /** A session started by a password sign-in. */
@@ -21,7 +28,10 @@ export interface SignInResult {
   readonly mfaRequired: boolean;
 }
 
-/** Signs an account in at an institution with its email and password. */
+/**
+ * Signs an account in at an institution with its email and password: a member of the institution, or an operator
+ * account under a live support grant the institution gave it. Every refusal is the same null.
+ */
 @Injectable()
 export class SignInService {
   constructor(
@@ -55,14 +65,16 @@ export class SignInService {
     if (credentials === null) {
       return null;
     }
-    // A right password where the account is not a member is neither a failure nor a success.
-    const membership = await this.memberships.findActive(ctx, credentials.accountId);
-    if (membership === null) {
+    // A right password where the account is neither a member nor an operator under a live grant is neither a failure
+    // nor a success.
+    const entry = await this.entryAt(ctx, credentials);
+    if (entry === null) {
       return null;
     }
     const mfaRequired = isMfaRequired({
-      rolesRequireMfa: membership.rolesRequireMfa,
+      rolesRequireMfa: entry.rolesRequireMfa,
       accountEnrolled: credentials.mfaEnrolled,
+      underSupportGrant: entry.standing.kind === 'operator',
     });
     // A sign-in that still needs its second factor has not succeeded yet, so its failures stay counted until a code is
     // accepted: otherwise signing in again with the password would clear wrong codes, and codes could be guessed
@@ -80,8 +92,33 @@ export class SignInService {
       accountEpoch: credentials.sessionEpoch,
       authMethod: 'password',
       mfaVerified: false,
+      standing: entry.standing,
     });
     return { token, mfaRequired };
+  }
+
+  /**
+   * What the account enters the context's institution as: a member when it has an active membership there, otherwise an
+   * operator when it is an operator account with a live support grant there. Null for neither.
+   */
+  private async entryAt(
+    ctx: RequestContext,
+    credentials: PasswordCredentials,
+  ): Promise<Entry | null> {
+    const membership = await this.memberships.findActive(ctx, credentials.accountId);
+    if (membership !== null) {
+      return {
+        standing: { kind: 'member', membershipId: membership.id },
+        rolesRequireMfa: membership.rolesRequireMfa,
+      };
+    }
+    if (!credentials.isOperator) {
+      return null;
+    }
+    const grant = await this.memberships.findLiveGrant(ctx, credentials.accountId);
+    return grant === null
+      ? null
+      : { standing: { kind: 'operator', grant }, rolesRequireMfa: false };
   }
 
   /**

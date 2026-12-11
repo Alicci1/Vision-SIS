@@ -10,6 +10,7 @@ const roleIdSchema = z.uuid().brand<'RoleId'>();
 const roleAssignmentIdSchema = z.uuid().brand<'RoleAssignmentId'>();
 const departmentIdSchema = z.uuid().brand<'DepartmentId'>();
 const programIdSchema = z.uuid().brand<'ProgramId'>();
+const supportGrantIdSchema = z.uuid().brand<'SupportGrantId'>();
 
 /** The id of an institution. Only parseInstitutionId produces one. */
 export type InstitutionId = z.infer<typeof institutionIdSchema>;
@@ -29,6 +30,8 @@ export type RoleAssignmentId = z.infer<typeof roleAssignmentIdSchema>;
 export type DepartmentId = z.infer<typeof departmentIdSchema>;
 /** The id of a program, as a permission check names it. Its table arrives in a later phase. */
 export type ProgramId = z.infer<typeof programIdSchema>;
+/** The id of a support grant that lets an operator into one institution. Only parseSupportGrantId produces one. */
+export type SupportGrantId = z.infer<typeof supportGrantIdSchema>;
 
 function parseUuid<S extends z.ZodType>(schema: S, value: unknown, label: string): z.output<S> {
   const result = schema.safeParse(value);
@@ -82,6 +85,11 @@ export function parseDepartmentId(value: unknown): DepartmentId {
 /** Checks that value is a UUID and brands it as a program id. Throws otherwise. */
 export function parseProgramId(value: unknown): ProgramId {
   return parseUuid(programIdSchema, value, 'program id');
+}
+
+/** Checks that value is a UUID and brands it as a support grant id. Throws otherwise. */
+export function parseSupportGrantId(value: unknown): SupportGrantId {
+  return parseUuid(supportGrantIdSchema, value, 'support grant id');
 }
 
 /** True when value is a UUID as the id parsers accept it. For request validation, so it never disagrees with them. */

@@ -1,6 +1,6 @@
 import type { Type } from '@nestjs/common';
 import request from 'supertest';
-import type { EnvSource } from '../../src/config/config';
+import type { AppConfig, EnvSource } from '../../src/config/config';
 import { AccountService } from '../../src/platform/auth/account.service';
 import { Argon2PasswordHasher, PasswordHasher } from '../../src/platform/auth/password-hasher';
 import { TotpChecker } from '../../src/platform/auth/totp-checker';
@@ -24,6 +24,8 @@ export type Api = ReturnType<typeof request>;
  */
 export interface AuthFixture {
   readonly testDb: TestDb;
+  /** The API's configuration, master key included, for a test that works beside the API, such as an operator command. */
+  readonly config: AppConfig;
   readonly app: TestApp;
   readonly api: Api;
   readonly clock: TestClock;
@@ -83,8 +85,9 @@ export async function startAuthFixture(
     const hasher = new CountingPasswordHasher(await Argon2PasswordHasher.create());
     const clock = new TestClock();
     const totp = new CountingTotpChecker();
+    const config = testConfig(testDb, options.env);
     const app = await startTestApp({
-      config: testConfig(testDb, options.env),
+      config,
       imports,
       overrides: [
         overrideProvider(Clock, clock),
@@ -94,6 +97,7 @@ export async function startAuthFixture(
     });
     return {
       testDb,
+      config,
       app,
       api: request(app.server),
       clock,

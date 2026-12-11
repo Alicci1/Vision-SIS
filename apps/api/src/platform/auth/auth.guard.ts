@@ -7,8 +7,9 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { accountActor, operatorActor } from '../actor';
 import { ApiError, ErrorResponse } from '../http/error-response';
-import { attachAccount, getContext } from '../tenancy/request-context';
+import { attachAccount, attachOperator, getContext } from '../tenancy/request-context';
 import { AccountService } from './account.service';
 import { isAllowedBeforeMfa } from './allow-before-mfa';
 import { isMfaRequired } from './mfa-requirement';
@@ -27,6 +28,11 @@ const MFA_REQUIRED = new ErrorResponse({
  * account (a password change, endAllSessions, or being disabled, at any school: each moves the account's session
  * counter). Every refusal is the same 401. On success the rest of the request runs as the account: getContext gives
  * its id, and its changes are recorded under account:<id>.
+ *
+ * An operator's session, under a support grant, passes only while the grant is live (not revoked, not at its end by
+ * the app's clock) and the account is still an operator, checked on every request; it always needs multi-factor
+ * sign-in. Its request runs under the grant: getContext carries the grant's id, and changes are recorded under
+ * operator:<id>.
  *
  * A session that must pass multi-factor sign-in (see isMfaRequired, read again on every request) and has not gets
  * 403 mfa_required, except on the routes marked AllowBeforeMfa: enrolment, verification and sign-out.
@@ -58,19 +64,33 @@ export class AuthGuard implements CanActivate {
     if (account === null) {
       throw new UnauthorizedException();
     }
+    const { standing } = session;
+    const underSupportGrant = standing.kind === 'operator';
+    // The grant lets in an operator account: once the account is no longer one, its sessions under grants end.
+    if (underSupportGrant && !account.isOperator) {
+      throw new UnauthorizedException();
+    }
     const mfaRequired = isMfaRequired({
       rolesRequireMfa: session.rolesRequireMfa,
       accountEnrolled: account.mfaEnrolled,
+      underSupportGrant,
     });
     const allowed = isAllowedBeforeMfa(this.reflector, context.getHandler());
     if (mfaRequired && !session.mfaVerified && !allowed) {
       throw new ApiError(HttpStatus.FORBIDDEN, MFA_REQUIRED);
     }
-    attachAccount(req, account.summary.id);
+    const accountId = account.summary.id;
+    if (standing.kind === 'operator') {
+      attachOperator(req, accountId, standing.grant.id);
+    } else {
+      attachAccount(req, accountId);
+    }
     attachSignedIn(req, {
       sessionId: session.id,
       account: account.summary,
       authMethod: session.authMethod,
+      actor: underSupportGrant ? operatorActor(accountId) : accountActor(accountId),
+      standing,
     });
     return true;
   }

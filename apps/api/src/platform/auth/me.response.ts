@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PERMISSIONS } from '../access/permissions';
 import type { FieldsOf } from '../http/fields-of';
 
@@ -34,6 +34,24 @@ export class MeInstitutionResponse {
   }
 }
 
+/** The support grant an operator's session is signed in under. */
+export class MeSupportGrantResponse {
+  @ApiProperty({ type: String, format: 'uuid' })
+  readonly id: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'When the grant ends, and the session with it.',
+  })
+  readonly expiresAt: string;
+
+  constructor(body: FieldsOf<MeSupportGrantResponse>) {
+    this.id = body.id;
+    this.expiresAt = body.expiresAt;
+  }
+}
+
 /** Who is signed in, where, and what they may do there. */
 export class MeResponse {
   @ApiProperty({ type: () => MeAccountResponse })
@@ -50,9 +68,23 @@ export class MeResponse {
   })
   readonly permissions: readonly string[];
 
+  /**
+   * Present only for an operator's session under a support grant, which holds the operator's allow-list of keys while
+   * the grant lasts.
+   */
+  @ApiPropertyOptional({
+    type: () => MeSupportGrantResponse,
+    description:
+      "Only for an operator's session: the support grant it is signed in under. Absent for a member's session.",
+  })
+  readonly supportGrant?: MeSupportGrantResponse;
+
   constructor(body: FieldsOf<MeResponse>) {
     this.account = body.account;
     this.institution = body.institution;
     this.permissions = body.permissions;
+    if (body.supportGrant !== undefined) {
+      this.supportGrant = body.supportGrant;
+    }
   }
 }

@@ -4,15 +4,18 @@ import { z } from 'zod';
 import type { Actor } from '../actor';
 import { SystemDb } from '../db/system-db';
 import { parseAccountId, type AccountId } from '../ids';
+import { AccountNotFoundError, PasswordPolicyError } from './account-errors';
 import type { EmailKey } from './email-key';
 import { PasswordHasher } from './password-hasher';
+import { passwordPolicyFailure } from './password-policy';
 import { parseSessionEpoch, type SessionEpoch } from './session-epoch';
 
 /** The statuses an account can have. Only an active account signs in. */
 export const ACCOUNT_STATUSES = ['active', 'disabled'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
-const ACTIVE: AccountStatus = 'active';
+/** The account status that lets an account sign in. */
+export const ACTIVE_ACCOUNT: AccountStatus = 'active';
 
 // The SQLSTATE no_data_found, which the app_api account functions raise for an account that does not exist.
 const NO_DATA_FOUND = 'P0002';
@@ -20,13 +23,15 @@ const noDataFoundSchema = z.object({ code: z.literal(NO_DATA_FOUND) });
 
 /**
  * What a password sign-in checks, read together: the account, its stored password hash, its session counter at that
- * moment, which the session the sign-in starts records, and whether it has confirmed a multi-factor enrolment.
+ * moment, which the session the sign-in starts records, whether it has confirmed a multi-factor enrolment, and whether
+ * it is an operator account, which a support grant may let into a school it is not a member of.
  */
 export interface PasswordCredentials {
   readonly accountId: AccountId;
   readonly passwordHash: string;
   readonly sessionEpoch: SessionEpoch;
   readonly mfaEnrolled: boolean;
+  readonly isOperator: boolean;
 }
 
 /** An active account found for a sign-in, and its session counter at that moment, which the session records. */
@@ -41,10 +46,11 @@ export interface AccountSummary {
   readonly email: string;
 }
 
-/** The account of a valid session, and whether it has confirmed a multi-factor enrolment. */
+/** The account of a valid session, whether it has confirmed a multi-factor enrolment, and whether it is an operator. */
 export interface SessionAccount {
   readonly summary: AccountSummary;
   readonly mfaEnrolled: boolean;
+  readonly isOperator: boolean;
 }
 
 /**
@@ -69,9 +75,9 @@ export class AccountService {
     const row = await this.systemDb.run((trx) =>
       trx
         .selectFrom('platform.account')
-        .select(['id', 'password_hash', 'session_epoch', 'mfa_enrolled_at'])
+        .select(['id', 'password_hash', 'session_epoch', 'mfa_enrolled_at', 'is_operator'])
         .where('email', '=', emailKey)
-        .where('status', '=', ACTIVE)
+        .where('status', '=', ACTIVE_ACCOUNT)
         .executeTakeFirst(),
     );
     if (row === undefined || row.password_hash === null) {
@@ -82,6 +88,7 @@ export class AccountService {
       passwordHash: row.password_hash,
       sessionEpoch: parseSessionEpoch(row.session_epoch),
       mfaEnrolled: row.mfa_enrolled_at !== null,
+      isOperator: row.is_operator,
     };
   }
 
@@ -95,7 +102,7 @@ export class AccountService {
         .selectFrom('platform.account')
         .select(['id', 'session_epoch'])
         .where('email', '=', emailKey)
-        .where('status', '=', ACTIVE)
+        .where('status', '=', ACTIVE_ACCOUNT)
         .executeTakeFirst(),
     );
     return row === undefined
@@ -114,9 +121,9 @@ export class AccountService {
     const row = await this.systemDb.run((trx) =>
       trx
         .selectFrom('platform.account')
-        .select(['id', 'email', 'mfa_enrolled_at'])
+        .select(['id', 'email', 'mfa_enrolled_at', 'is_operator'])
         .where('id', '=', accountId)
-        .where('status', '=', ACTIVE)
+        .where('status', '=', ACTIVE_ACCOUNT)
         .where('session_epoch', '=', sessionEpoch)
         .executeTakeFirst(),
     );
@@ -125,12 +132,13 @@ export class AccountService {
       : {
           summary: { id: parseAccountId(row.id), email: row.email },
           mfaEnrolled: row.mfa_enrolled_at !== null,
+          isOperator: row.is_operator,
         };
   }
 
   /**
    * Ends every session the account has, at every school, including one whose sign-in is still in flight. Its
-   * password still signs it in again. Throws when the account does not exist.
+   * password still signs it in again. Throws AccountNotFoundError when the account does not exist.
    */
   async endAllSessions(actor: Actor, accountId: AccountId): Promise<void> {
     await this.change(actor, sql`select app_api.end_account_sessions(${accountId})`);
@@ -138,9 +146,24 @@ export class AccountService {
 
   /**
    * Sets a new password, hashed with argon2id, and ends every session the account has, at every school, in one
-   * statement. Throws when the account does not exist.
+   * statement. Throws PasswordPolicyError when the password breaks the policy (see passwordPolicyFailure), before any
+   * hashing, and AccountNotFoundError when the account does not exist.
    */
   async changePassword(actor: Actor, accountId: AccountId, newPassword: string): Promise<void> {
+    const account = await this.systemDb.run((trx) =>
+      trx
+        .selectFrom('platform.account')
+        .select('email')
+        .where('id', '=', accountId)
+        .executeTakeFirst(),
+    );
+    if (account === undefined) {
+      throw new AccountNotFoundError();
+    }
+    const failure = passwordPolicyFailure(newPassword, account.email);
+    if (failure !== null) {
+      throw new PasswordPolicyError(failure);
+    }
     const passwordHash = await this.hasher.hash(newPassword);
     await this.change(
       actor,
@@ -150,7 +173,7 @@ export class AccountService {
 
   /**
    * Sets the account's status. Disabling it also ends its sessions, in the same statement, so enabling it again does
-   * not bring them back. Throws when the account does not exist.
+   * not bring them back. Throws AccountNotFoundError when the account does not exist.
    */
   async setStatus(actor: Actor, accountId: AccountId, status: AccountStatus): Promise<void> {
     await this.change(actor, sql`select app_api.set_account_status(${accountId}, ${status})`);
@@ -167,7 +190,7 @@ export class AccountService {
       );
     } catch (error: unknown) {
       if (noDataFoundSchema.safeParse(error).success) {
-        throw new Error('Account not found', { cause: error });
+        throw new AccountNotFoundError({ cause: error });
       }
       throw error;
     }

@@ -1,13 +1,19 @@
 import type { IncomingMessage } from 'node:http';
+import type { Actor } from '../actor';
 import type { SessionId } from '../ids';
 import type { AccountSummary } from './account.service';
 import type { AuthMethod } from './auth-method';
+import type { SessionStanding } from './session-standing';
 
 /** Who a request is signed in as, through which session, and how that session was signed in. */
 export interface SignedIn {
   readonly sessionId: SessionId;
   readonly account: AccountSummary;
   readonly authMethod: AuthMethod;
+  /** Who the session's changes are recorded under: account:<id>, or operator:<id> under a support grant. */
+  readonly actor: Actor;
+  /** A member's session, or an operator's under a support grant. */
+  readonly standing: SessionStanding;
 }
 
 // Keyed by the request object itself, so nothing is added to the request. Entries are set by the AuthGuard only.

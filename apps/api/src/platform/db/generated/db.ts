@@ -121,6 +121,15 @@ export interface PlatformOidcProvider {
   issuer: string;
 }
 
+export interface PlatformPasswordSetup {
+  account_id: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  token_hash: Buffer;
+  used_at: Timestamp | null;
+}
+
 export interface PlatformRole {
   archived_at: Timestamp | null;
   created_at: Generated<Timestamp>;
@@ -163,8 +172,10 @@ export interface PlatformSession {
   expires_at: Timestamp;
   id: Generated<string>;
   institution_id: string;
+  membership_id: string | null;
   mfa_verified_at: Timestamp | null;
   revoked_at: Timestamp | null;
+  support_grant_id: string | null;
   token_hash: Buffer;
 }
 
@@ -173,6 +184,16 @@ export interface PlatformSignInThrottle {
   id: Generated<string>;
   locked_until: Timestamp | null;
   recent_failures: Generated<ArrayType<Timestamp>>;
+}
+
+export interface PlatformSupportGrant {
+  approved_by_membership_id: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  institution_id: string;
+  operator_account_id: string;
+  revoked_at: Timestamp | null;
 }
 
 export interface DB {
@@ -184,10 +205,12 @@ export interface DB {
   "platform.institution_key": PlatformInstitutionKey;
   "platform.membership": PlatformMembership;
   "platform.oidc_provider": PlatformOidcProvider;
+  "platform.password_setup": PlatformPasswordSetup;
   "platform.role": PlatformRole;
   "platform.role_assignment": PlatformRoleAssignment;
   "platform.role_permission": PlatformRolePermission;
   "platform.schema_migration": PlatformSchemaMigration;
   "platform.session": PlatformSession;
   "platform.sign_in_throttle": PlatformSignInThrottle;
+  "platform.support_grant": PlatformSupportGrant;
 }

@@ -18,6 +18,12 @@ export interface DatabaseOptions {
    */
   readonly connectionTimeoutMillis?: number;
   /**
+   * A role every connection takes as soon as it opens, as SET ROLE would. Only the operator command line sets it: it
+   * connects with the migrator URL, as migrations do, and works as the table owner, visionsis_migrator, never as the
+   * superuser in the URL.
+   */
+  readonly role?: string;
+  /**
    * Receives the first error of each pooled connection that fails, whether it is idle or checked out,
    * for example when the server ends it. Later errors from the same dead connection are not passed on.
    * Required: an unheard connection error is thrown and ends the process.
@@ -32,6 +38,8 @@ export function createDatabase(options: DatabaseOptions): Database {
     connectionString: options.url,
     max: options.maxConnections,
     connectionTimeoutMillis: options.connectionTimeoutMillis ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+    // Sent with the connection's start-up message, so no query runs before the role is taken.
+    ...(options.role === undefined ? {} : { options: `-c role=${options.role}` }),
   });
   // A dying connection emits more than one error (the server's message, then the closed socket),
   // and the pool re-emits an idle connection's first error: report each connection once.

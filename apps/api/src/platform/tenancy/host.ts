@@ -13,6 +13,11 @@ export type HostMatch =
   | { readonly kind: 'slug'; readonly slug: string }
   | { readonly kind: 'customDomain'; readonly domain: string };
 
+/** True for an institution slug: one lowercase DNS label, the name of the school's address under the base domain. */
+export function isSlug(value: string): boolean {
+  return LABEL_PATTERN.test(value);
+}
+
 /** True for a plain lowercase hostname: labels joined by dots, with no port and no trailing dot. */
 export function isHostname(value: string): boolean {
   return value.length <= MAX_HOSTNAME_LENGTH && HOSTNAME_PATTERN.test(value);

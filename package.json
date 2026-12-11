@@ -16,6 +16,7 @@
     "test:int": "vitest run --project int",
     "test:e2e": "vitest run --project e2e --passWithNoTests",
     "migrate": "tsx tools/migrate.ts",
+    "api": "tsx apps/api/src/cli/main.ts",
     "db:types": "tsx tools/db-types.ts",
     "db:types:check": "tsx tools/db-types.ts --check"
   },

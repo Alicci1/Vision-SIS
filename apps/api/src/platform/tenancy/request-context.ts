@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
-import { accountActor, ANONYMOUS_ACTOR } from '../actor';
+import { accountActor, ANONYMOUS_ACTOR, operatorActor } from '../actor';
 import type { RequestContext } from '../db/types';
-import type { AccountId } from '../ids';
+import type { AccountId, SupportGrantId } from '../ids';
 import type { Institution } from './institution';
 
 interface ResolvedRequest {
@@ -9,8 +9,8 @@ interface ResolvedRequest {
   readonly context: RequestContext;
 }
 
-// Keyed by the request object itself, so nothing is added to the request. Entries are set by attachInstitution
-// and attachAccount only.
+// Keyed by the request object itself, so nothing is added to the request. Entries are set by attachInstitution,
+// attachAccount and attachOperator only.
 const resolvedRequests = new WeakMap<IncomingMessage, ResolvedRequest>();
 
 function resolved(req: IncomingMessage): ResolvedRequest {
@@ -39,6 +39,28 @@ export function attachAccount(req: IncomingMessage, accountId: AccountId): void 
   resolvedRequests.set(req, {
     institution,
     context: { institutionId: institution.id, accountId, actor: accountActor(accountId) },
+  });
+}
+
+/**
+ * Runs the rest of the request as an operator under the support grant: its database work is recorded under
+ * operator:<id>, and its permissions come from the grant (Access checks it is still live). Called by the sign-in guard
+ * only, once it has checked the session and the grant. Throws if no institution was resolved.
+ */
+export function attachOperator(
+  req: IncomingMessage,
+  accountId: AccountId,
+  supportGrantId: SupportGrantId,
+): void {
+  const { institution } = resolved(req);
+  resolvedRequests.set(req, {
+    institution,
+    context: {
+      institutionId: institution.id,
+      accountId,
+      actor: operatorActor(accountId),
+      supportGrantId,
+    },
   });
 }
 

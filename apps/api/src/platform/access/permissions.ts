@@ -15,7 +15,30 @@ export const PERMISSIONS = [
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
 
+/**
+ * The keys an operator holds, institution-wide, under a live support grant: an allow-list, deny by default. It leaves
+ * out the two keys that decide who may enter the school, platform.role.manage and platform.institution.manage, so an
+ * operator can neither change roles or assignments nor give, list or revoke grants, and the school can always revoke
+ * the grant. It leaves out platform.integration.manage too: credentials or settings an operator saved for an
+ * integration would keep working after the grant ends. A key added to PERMISSIONS later is denied to operators until it
+ * is added here too, which needs a decision that a support grant should carry it: never a key that sets up access
+ * lasting beyond the grant, such as single sign-on settings or credentials. A decision recorded for Ali (Task 10).
+ */
+export const OPERATOR_PERMISSION_KEYS = [
+  'platform.campus.manage',
+  'platform.custom_field.manage',
+  'platform.audit.read',
+  'platform.file.read',
+  'platform.file.write',
+] as const satisfies readonly PermissionKey[];
+
 const KNOWN_KEYS: ReadonlySet<string> = new Set(PERMISSIONS);
+const OPERATOR_KEYS: ReadonlySet<PermissionKey> = new Set(OPERATOR_PERMISSION_KEYS);
+
+/** True when an operator under a live support grant holds the key. */
+export function isOperatorKey(key: PermissionKey): boolean {
+  return OPERATOR_KEYS.has(key);
+}
 
 /** True when value is a key the API defines. */
 export function isPermissionKey(value: unknown): value is PermissionKey {

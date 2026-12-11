@@ -180,7 +180,10 @@ export class OidcService {
     return valid ? loginState : null;
   }
 
-  /** Starts a session for the active account with the email, if it is an active member of the context's school. */
+  /**
+   * Starts a session for the active account with the email, if it is an active member of the context's school. Never an
+   * operator's session: a support grant lets an operator in with its own password and second factor only.
+   */
   private async signIn(ctx: RequestContext, email: string): Promise<OidcFinish> {
     // No account can have one, and the database cannot hold a NUL.
     if (hasControlCharacter(email)) {
@@ -203,6 +206,7 @@ export class OidcService {
       // one: the account-level routes refuse it (PasswordSessionGuard).
       authMethod: 'oidc',
       mfaVerified: true,
+      standing: { kind: 'member', membershipId: membership.id },
     });
     return { kind: 'signed_in', token };
   }

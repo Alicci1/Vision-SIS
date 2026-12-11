@@ -2,6 +2,7 @@
 // whole rows. Sessions are institution-owned rows under row security, so another school cannot even see one.
 // The guard gives the same 401 for every session it refuses, and signs the request in as the account.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { membershipIdOf } from './helpers/access';
 import { bodyOf } from './helpers/app';
 import {
   CCI_HOST,
@@ -148,6 +149,7 @@ describe('sessions', () => {
 
   it('refuses in the database a session for an account that is not a member of the school', async () => {
     const oakOnly = await createMember(fx, [fx.oak]);
+    const oakMembershipId = await membershipIdOf(fx, oakOnly, fx.oak);
     const now = fx.clock.now();
     await expect(
       fx.tenantDb.run(ctxFor(fx.cci), (trx) =>
@@ -156,6 +158,7 @@ describe('sessions', () => {
           .values({
             institution_id: fx.cci.id,
             account_id: oakOnly.id,
+            membership_id: oakMembershipId,
             token_hash: sha256('a token never issued'),
             account_epoch: '0',
             auth_method: 'password',
