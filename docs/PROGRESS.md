@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 5B: Follow-ups to Task 5A (commits `8e32615`, `2c6b6a5`, `98b6c01`)
-- **Next task:** Phase 0, Task 6: Encryption and per-institution keys
+- **Last finished task:** Phase 0, Task 6: Encryption and per-institution keys (commit `6391330`)
+- **Next task:** Phase 0, Task 7: Multi-factor sign-in
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -52,6 +52,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 5, accounts and local sign-in: `feb1edc`; unit 144 passed, 0 failed; int 173 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 5A, global audit log: `be72c9b`; unit 144 passed, 0 failed; int 233 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 5B, follow-ups to 5A: `8e32615` (test restored), `2c6b6a5` (test changed by decision), `98b6c01` (fix); unit 144 passed, 0 failed; int 247 passed, 0 failed; 1 review round (plus a separate review of the two changed tests).
+- Phase 0 Task 6, encryption and per-institution keys: `6391330`; unit 155 passed, 0 failed; int 345 passed, 0 failed; 2 review rounds.
 
 ## Blocked tasks
 
@@ -61,10 +62,13 @@ None.
 
 Things an earlier task or review left for a later task. Hand each to that task's implementer.
 
-- **Task 6 (encryption):**
-  - `platform.institution_key` holds `institution_id`, so it is a school-owned table created through `platform.enable_tenant_table(t, secret_columns)` with an `id uuid` key, and `wrapped_key` declared secret.
-  - The key is created inside `TenantDb.run` with actor `system:crypto`.
-  - The migration takes the next free number, `0009` (Task 5B uses `0008`).
+- **Task 7 (multi-factor), from Task 6:** use `Crypto.encryptGlobal` / `decryptGlobal` for `mfa_secret_enc` (no database work).
+- **Every task that encrypts school data (Task 14 credentials, the government-ID task):**
+  - Resolve the school's cipher before opening a transaction: `const cipher = await crypto.forWriting(id)` (or `forReading` to only read), then use `cipher.encrypt / decrypt / blindIndex` inside `TenantDb.run`. Never call `Crypto`'s database methods inside `TenantDb.run` or `SystemDb.run`: it can exhaust the pool, and on a school's first use it can wait for ever on the institution row.
+  - A search that must not create a key uses `(await crypto.forReading(id)).blindIndex(value)`.
+  - Do not keep a cipher handle beyond one request or job: a kept handle acts as a key cache.
+  - Values are bound to the school only, not to a field. The government-ID task should add a field or purpose to the bound data (format v2).
+- **School onboarding (Task 10 or the phase 1 setup work):** creating a school and storing its first encrypted secret cannot be one transaction; `forWriting` for a school still uncommitted fails with a foreign-key error. Decide there; see "Decided for Ali, to confirm" (Task 6 key creation).
 - **Task 7 (multi-factor):**
   - `mfa_secret_enc` is already declared secret on `platform.account`. The app role has no update on it yet, so Task 7 grants it.
   - A multi-factor reset must call `AccountService.endAllSessions`.
@@ -94,7 +98,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (7 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (8 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -186,6 +190,12 @@ expect(rows).toEqual([]);
   - The app role can no longer update `session_epoch` or `password_hash` directly. It keeps direct update of `status` only because an existing test assertion needs it.
   - Alternatives: put the functions in `platform` and add a grant exception to that test, which would weaken it; or two statements per action, giving two audit entries.
   - Commit `98b6c01`.
+
+- **Task 6: how encryption is called.** A school's cipher is resolved before the caller opens its transaction: `Crypto.forWriting(id)` gets or creates the key, `Crypto.forReading(id)` only reads and reports a missing key. Both return a handle whose encrypt, decrypt and blind index do no database work. The plan's `encrypt`, `decrypt` and `blindIndex` stay as shortcuts. The reviewer measured the plan's form freezing the API when called inside a transaction. Alternative: the plan's form only, with a written rule. Commit `6391330`.
+- **Task 6: database connection wait limit of 5 seconds.** A request that cannot get a database connection within 5 s fails with a 500 instead of waiting for ever. Alternatives: no limit (the old behaviour, a silent freeze), or a longer limit. Commit `6391330`.
+- **Task 6: reading never creates a key.** Decrypting for a school with no key reports "key missing" and writes nothing, so a lost key is never silently replaced on a read. Writing and blind-index search still create the key on first use, as the plan says. Alternative, safer still: create each school's key when the school is created and never afterwards; that changes the plan, so it waits for the school-onboarding work. Commit `6391330`.
+- **Task 6: every key is derived with HKDF.** The master key never encrypts anything directly; separate keys, each derived with its own label, wrap school keys, encrypt global values, encrypt school values and make blind indexes. Alternative: use the master and school keys directly. Commit `6391330`.
+- **Task 6: blind-index matching ignores spaces, dashes and invisible characters.** After Unicode NFKC and lowercasing, all whitespace, dash punctuation, the minus sign and zero-width characters are removed, so `123-45-6789`, `123 45 6789` and `123–45–6789` match. An empty result is refused. Alternative: remove only spaces and `-`. Changing this later means recomputing every stored index. Commit `6391330`.
 
 ## Waiting on Ali
 
@@ -294,6 +304,7 @@ Task 5A:
 - The API build (`pnpm --filter @visionsis/api build`) and a boot of the built API were checked by hand in Task 4; CI does not build it yet.
 - The argon2 library loads its prebuilt binary on this Windows machine. The deployment platform is not chosen yet, so it is not checked there, and the build has no compile fallback.
 - Response timing was checked as the same steps and one password check on every refusal path, not by measuring time.
+- The pool wait limit's test uses a 200 ms limit with a 2 s margin; it passed 20 of 20 runs under load here, but a very slow CI machine is where it would fail first.
 
 ## Known gaps
 
@@ -367,3 +378,12 @@ Deferred small findings from Task 5B review:
 - `app_api.change_account_password` accepts an empty (null) hash, which removes the password and ends sessions. `AccountService` never passes one; a one-line guard would refuse it.
 - No test covers bad arguments to the `app_api` functions; the table's own checks refuse them.
 - The counter-back test still accepts either refusal message for the app role. Newer tests pin `permission denied`; tightening it would need its own commit.
+
+Deferred small findings from Task 6 review:
+
+- The rule "resolve a cipher before the transaction" is written in comments only. Calling a `Crypto` database method inside a transaction on a school's first use, while holding its institution row, still waits for ever (the pool limit cannot reach it). Possible fixes: a lock timeout on the key insert, or `TenantDb` and `SystemDb` refusing a nested run.
+- A lost key is replaced by the first write or blind-index search (see "Decided for Ali": create keys with the school instead).
+- No test pins the 5 s default wait limit; pool test (b) skips releasing its connection when an assertion fails, so a failure shows as a 120 s timeout.
+- A pool wait failure is reported as 500; 503 would say more. `connectionTimeoutMillis: 0` means "no limit" in pg; the option's comment does not say so.
+- Values are bound to the school only, not to a field; random nonces with no key rotation path (safe at school volumes).
+- `master-key.spec.ts` repeats an 8-line helper that could live in `test/helpers/master-key.ts`.

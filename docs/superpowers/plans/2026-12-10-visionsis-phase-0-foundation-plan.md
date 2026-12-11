@@ -332,7 +332,7 @@ Added at Ali's instruction (item 6 of his 2026-12-10 operating rules), before Ta
 - Produces: `Crypto.encrypt(institutionId: string, plaintext: string): Promise<string>`, `Crypto.decrypt(institutionId: string, ciphertext: string): Promise<string>`, `Crypto.blindIndex(institutionId: string, value: string): Promise<string>`, `Crypto.encryptGlobal(plaintext)` and `decryptGlobal(ciphertext)` for account-level secrets.
 - AES-256-GCM with a random nonce per value; the data key is created on first use and wrapped by the master key. Blind index is HMAC-SHA-256 of the normalised value with a key derived from the data key.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('round-trips', async () => expect(await c.decrypt(a, await c.encrypt(a, '123-45-6789'))).toBe('123-45-6789'));
@@ -343,8 +343,8 @@ it('blind index is stable per institution and differs across institutions', asyn
 });
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: envelope encryption with per-institution keys`
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: envelope encryption with per-institution keys`
 
 ### Task 7: Multi-factor sign-in
 
