@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 6: Encryption and per-institution keys (commit `6391330`)
-- **Next task:** Phase 0, Task 7: Multi-factor sign-in
+- **Last finished task:** Phase 0, Task 7: Multi-factor sign-in (commit `5abf85d`)
+- **Next task:** Phase 0, Task 8: Single sign-on per institution
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -53,6 +53,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 5A, global audit log: `be72c9b`; unit 144 passed, 0 failed; int 233 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 5B, follow-ups to 5A: `8e32615` (test restored), `2c6b6a5` (test changed by decision), `98b6c01` (fix); unit 144 passed, 0 failed; int 247 passed, 0 failed; 1 review round (plus a separate review of the two changed tests).
 - Phase 0 Task 6, encryption and per-institution keys: `6391330`; unit 155 passed, 0 failed; int 345 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 7, multi-factor sign-in: `5abf85d`; unit 216 passed, 0 failed; int 416 passed, 0 failed; 3 review rounds (the first review found a critical burst-guessing flaw, also present in Task 5's password sign-in; both fixed).
 
 ## Blocked tasks
 
@@ -62,16 +63,15 @@ None.
 
 Things an earlier task or review left for a later task. Hand each to that task's implementer.
 
-- **Task 7 (multi-factor), from Task 6:** use `Crypto.encryptGlobal` / `decryptGlobal` for `mfa_secret_enc` (no database work).
 - **Every task that encrypts school data (Task 14 credentials, the government-ID task):**
   - Resolve the school's cipher before opening a transaction: `const cipher = await crypto.forWriting(id)` (or `forReading` to only read), then use `cipher.encrypt / decrypt / blindIndex` inside `TenantDb.run`. Never call `Crypto`'s database methods inside `TenantDb.run` or `SystemDb.run`: it can exhaust the pool, and on a school's first use it can wait for ever on the institution row.
   - A search that must not create a key uses `(await crypto.forReading(id)).blindIndex(value)`.
   - Do not keep a cipher handle beyond one request or job: a kept handle acts as a key cache.
   - Values are bound to the school only, not to a field. The government-ID task should add a field or purpose to the bound data (format v2).
 - **School onboarding (Task 10 or the phase 1 setup work):** creating a school and storing its first encrypted secret cannot be one transaction; `forWriting` for a school still uncommitted fails with a foreign-key error. Decide there; see "Decided for Ali, to confirm" (Task 6 key creation).
-- **Task 7 (multi-factor):**
-  - `mfa_secret_enc` is already declared secret on `platform.account`. The app role has no update on it yet, so Task 7 grants it.
-  - A multi-factor reset must call `AccountService.endAllSessions`.
+- **Task 8 (single sign-on):** a provider-authenticated session is created already MFA-verified (`session.mfa_verified_at` set). Any new sign-in path that checks a secret goes through `SignInThrottleService.attempt` (the per-email lock and the gate of 4).
+- **Task 9 (permissions):** replace `platform.membership.mfa_required` with the role's `requires_mfa`; until then the app role can change that column. Every new `AuthGuard` route answers `403 mfa_required` before verification: give routes a shared decorator documenting it. Only enroll, verify and sign-out may carry `@AllowBeforeMfa()` (pinned by `auth-mfa-routes.int.spec.ts`).
+- **Task 10 (operator tier), multi-factor reset:** build it as an owner-owned database function (`app_api`), which the account trigger lets through; it clears `mfa_secret_enc`, `mfa_enrolled_at` and `mfa_last_step` and must end the account's sessions (`end_account_sessions`).
 - **Task 10 (operator tier):**
   - Store accounts with the same normalised email sign-in uses.
   - Refuse a custom domain under the base domain.
@@ -98,7 +98,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (8 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (9 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -196,6 +196,13 @@ expect(rows).toEqual([]);
 - **Task 6: reading never creates a key.** Decrypting for a school with no key reports "key missing" and writes nothing, so a lost key is never silently replaced on a read. Writing and blind-index search still create the key on first use, as the plan says. Alternative, safer still: create each school's key when the school is created and never afterwards; that changes the plan, so it waits for the school-onboarding work. Commit `6391330`.
 - **Task 6: every key is derived with HKDF.** The master key never encrypts anything directly; separate keys, each derived with its own label, wrap school keys, encrypt global values, encrypt school values and make blind indexes. Alternative: use the master and school keys directly. Commit `6391330`.
 - **Task 6: blind-index matching ignores spaces, dashes and invisible characters.** After Unicode NFKC and lowercasing, all whitespace, dash punctuation, the minus sign and zero-width characters are removed, so `123-45-6789`, `123 45 6789` and `123–45–6789` match. An empty result is refused. Alternative: remove only spaces and `-`. Changing this later means recomputing every stored index. Commit `6391330`.
+
+- **Task 7: multi-factor is asked of everyone who has enrolled, not only where a school requires it.** A session needs a code when the school membership requires it (until Task 9, a `mfa_required` flag on the membership; then the role's `requires_mfa`) or when the person has confirmed an authenticator. Alternative: ask only where required. Commit `5abf85d`.
+- **Task 7: a confirmed authenticator cannot be replaced by a signed-in person.** Enrolling again is refused (409) once confirmed; only a reset (Task 10) can replace it, and a database trigger enforces this for the app. Alternative: allow re-enrolment after a fresh code. Commit `5abf85d`.
+- **Task 7: one accepted code per account per 30 seconds,** across all schools and devices (the RFC 6238 replay rule applied per account). Someone verifying two sessions in the same 30 seconds waits for the next code. Alternative: per session, which allows a code seen by an attacker to be reused at another school. Commit `5abf85d`.
+- **Task 7: wrong codes share the password's attempt limit.** Five wrong passwords or codes in 15 minutes lock the email for 15 minutes. A password sign-in that still needs a code does not clear the count; only an accepted code does. Alternative: a separate limit for codes (see Known gaps). Commit `5abf85d`.
+- **Task 7: each accepted code writes one entry in the global audit log,** because the last-used code step lives on the audited account row. Alternative: a separate unaudited table, which would need a new exception in the table-rules test. Commit `5abf85d`.
+- **Task 7: sign-in attempts for one email are handled one at a time, and at most 4 attempts per API process use a database connection at once.** This closed a flaw where thousands of guesses sent together were all checked (also in Task 5's password sign-in). The password check runs inside the transaction that holds the email's lock; the rest wait in memory. Alternative: count each attempt as a failure first and check the password outside any transaction, which needs in-flight reservations that expire after a crash. Commit `5abf85d`.
 
 ## Waiting on Ali
 
@@ -387,3 +394,17 @@ Deferred small findings from Task 6 review:
 - A pool wait failure is reported as 500; 503 would say more. `connectionTimeoutMillis: 0` means "no limit" in pg; the option's comment does not say so.
 - Values are bound to the school only, not to a field; random nonces with no key rotation path (safe at school volumes).
 - `master-key.spec.ts` repeats an 8-line helper that could live in `test/helpers/master-key.ts`.
+
+Deferred small findings from Task 7 review:
+
+- Bodiless state-changing requests (`mfa/enroll`, `sign-out`) are not covered by the JSON-only rule. A page on a sibling school address (same site) can replace a person's pending enrolment or sign them out. First item for the hardening pass: refuse unsafe methods whose `Origin` or `Sec-Fetch-Site` shows another origin.
+- Enrolment has no rate limit; each call writes a permanent global audit entry. Belongs with the per-address request limit.
+- Four wrong codes every 15 minutes never lock (the window trails). A longer or growing lock for codes would help.
+- A password sign-in at a school that does not require multi-factor clears failures counted for codes at another school (only for an account with a pending, unconfirmed authenticator). A separate code throttle key would close it.
+- First enrolment needs only the password, or only a live session. Whoever has either first can enrol their own authenticator; an enrolment invite or re-entering the password would close it.
+- The app role can, with raw SQL, push `mfa_last_step` to its maximum (every later code refused until the owner repairs it) or confirm a pending enrolment without a code. Same class as the session counter gap; an `app_api` function for verify would close it.
+- A lock that lands between verify's lock check and its commit does not undo the verified session.
+- Refusals differ in work (a locked email answers 2 to 3 ms sooner than an unlocked one); this shows whether an email is locked, not whether an account exists.
+- The gate of 4 is per process (N processes use up to 4N connections), its queue has no size cap, it costs about a fifth of peak sign-in speed, and a code check waits behind queued password checks (9 s behind 500 sign-ins measured).
+- Two gate tests suggested by the reviewer, both test-only: a unit case for a gate that counts a handed-over place as free, and a held-check test that catches a gate placed inside the transaction.
+- A few minor guards have no test: `expires_at > now` in the session mark, the lock re-check in sign-in's multi-factor branch.

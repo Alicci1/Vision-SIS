@@ -357,9 +357,9 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: `POST /api/v1/auth/mfa/enroll` → `{ otpauthUrl, secret }`; `POST /api/v1/auth/mfa/verify { code }` → `204` and sets `session.mfa_verified_at`.
 - Time-based one-time codes, 30-second step, one step of drift allowed. A used code cannot be reused. `AuthGuard` returns `403 { error: 'mfa_required' }` on every route except the MFA routes and sign-out while MFA is required and unverified.
 
-- [ ] **Step 1: Write the failing tests:** enroll then verify unlocks `me`; a wrong code returns 401; a reused code returns 401; an MFA-required member without verification gets `403 mfa_required` on `me`; a member with no MFA requirement is not asked.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: multi-factor sign-in`
+- [x] **Step 1: Write the failing tests:** enroll then verify unlocks `me`; a wrong code returns 401; a reused code returns 401; an MFA-required member without verification gets `403 mfa_required` on `me`; a member with no MFA requirement is not asked.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: multi-factor sign-in`
 
 ### Task 8: Single sign-on per institution
 
