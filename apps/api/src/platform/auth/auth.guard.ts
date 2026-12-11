@@ -13,8 +13,10 @@ import { attachSignedIn } from './signed-in';
 
 /**
  * Lets a request through only with a live session cookie issued at this institution's address, for an active
- * account that is still an active member here. Every refusal is the same 401. On success the rest of the request
- * runs as the account: getContext gives its id, and its changes are recorded under account:<id>.
+ * account that is still an active member here, and whose sessions were not ended since this one's sign-in read the
+ * account (a password change, endAllSessions, or being disabled, at any school: each moves the account's session
+ * counter). Every refusal is the same 401. On success the rest of the request runs as the account: getContext gives
+ * its id, and its changes are recorded under account:<id>.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -37,7 +39,8 @@ export class AuthGuard implements CanActivate {
     if (session === null) {
       throw new UnauthorizedException();
     }
-    const account = await this.accounts.findActive(session.accountId);
+    // Sessions at other schools are invisible here, so ending them is decided on the account, which is global.
+    const account = await this.accounts.findForSession(session.accountId, session.accountEpoch);
     if (account === null) {
       throw new UnauthorizedException();
     }

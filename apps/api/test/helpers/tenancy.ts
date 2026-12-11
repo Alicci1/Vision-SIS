@@ -1,4 +1,5 @@
 import type { Insertable } from 'kysely';
+import { systemActor } from '../../src/platform/actor';
 import type { PlatformCampus, PlatformInstitution } from '../../src/platform/db/generated/db';
 import type { SystemDb } from '../../src/platform/db/system-db';
 import type { TenantDb } from '../../src/platform/db/tenant-db';
@@ -6,7 +7,8 @@ import type { RequestContext, Tx } from '../../src/platform/db/types';
 import { parseInstitutionId, type InstitutionId } from '../../src/platform/ids';
 import type { InstitutionStatus } from '../../src/platform/tenancy/institution';
 
-const TEST_ACTOR = 'system:test';
+/** The actor the test helpers record their changes under: system:test. */
+export const TEST_ACTOR = systemActor('test');
 const TEST_TIME_ZONE = 'America/Los_Angeles';
 const TEST_LOCALE = 'en-US';
 const TEST_CURRENCY = 'USD';
@@ -44,7 +46,7 @@ export function buildCampus(input: CampusInput): Insertable<PlatformCampus> {
 /** A request context for one institution, with no signed-in account. */
 export function ctxFor(
   institution: Pick<TestInstitution, 'id'>,
-  actor = TEST_ACTOR,
+  actor: string = TEST_ACTOR,
 ): RequestContext {
   return { institutionId: institution.id, accountId: null, actor };
 }
@@ -89,37 +91,45 @@ export async function renameCampus(
   });
 }
 
-/** Creates an institution through SystemDb, as the app role. */
+/** Creates an institution through SystemDb, as the app role, recorded as system:test. */
 export async function seedInstitution(
   systemDb: SystemDb,
   input: InstitutionInput = {},
 ): Promise<TestInstitution> {
-  const row = await systemDb.run((trx) =>
-    trx
-      .insertInto('platform.institution')
-      .values(buildInstitution(input))
-      .returning(['id', 'slug'])
-      .executeTakeFirstOrThrow(),
+  const row = await systemDb.run(
+    (trx) =>
+      trx
+        .insertInto('platform.institution')
+        .values(buildInstitution(input))
+        .returning(['id', 'slug'])
+        .executeTakeFirstOrThrow(),
+    { actor: TEST_ACTOR },
   );
   return { id: parseInstitutionId(row.id), slug: row.slug };
 }
 
-/** Changes an institution's status through SystemDb, as the app role. Throws when no institution has the slug. */
+/**
+ * Changes an institution's status through SystemDb, as the app role, recorded as system:test. Throws when no
+ * institution has the slug.
+ */
 export async function setInstitutionStatus(
   systemDb: SystemDb,
   slug: string,
   status: InstitutionStatus,
 ): Promise<void> {
-  await systemDb.run(async (trx) => {
-    const result = await trx
-      .updateTable('platform.institution')
-      .set({ status })
-      .where('slug', '=', slug)
-      .executeTakeFirstOrThrow();
-    if (result.numUpdatedRows !== 1n) {
-      throw new Error(`No institution with slug ${slug}`);
-    }
-  });
+  await systemDb.run(
+    async (trx) => {
+      const result = await trx
+        .updateTable('platform.institution')
+        .set({ status })
+        .where('slug', '=', slug)
+        .executeTakeFirstOrThrow();
+      if (result.numUpdatedRows !== 1n) {
+        throw new Error(`No institution with slug ${slug}`);
+      }
+    },
+    { actor: TEST_ACTOR },
+  );
 }
 
 /** Two institutions with one campus each, every row written as the app role. */

@@ -98,6 +98,8 @@ export interface TestApp {
   /** The HTTP server, for supertest. Requests set only the Host header. */
   readonly server: Server;
   readonly logger: CollectingLogger;
+  /** The app's own instance of a provider, for a test that calls a service directly. */
+  get<T>(type: Type<T>): T;
   close(): Promise<void>;
 }
 
@@ -129,6 +131,7 @@ export async function startTestApp(options: TestAppOptions): Promise<TestApp> {
   return {
     server,
     logger,
+    get: <T>(type: Type<T>): T => app.get(type),
     close: async (): Promise<void> => {
       await app.close();
     },

@@ -12,12 +12,15 @@ import {
 } from '../ids';
 import { ACTIVE_MEMBERSHIP } from './membership.service';
 import { SESSION_LIFETIME_MS } from './session-cookie';
+import { parseSessionEpoch, type SessionEpoch } from './session-epoch';
 import { hashSessionToken, newSessionToken } from './session-token';
 
-/** A session that is still valid, and the account it signs in. */
+/** A session that is still valid, the account it signs in, and the account's session counter when it began. */
 export interface ActiveSession {
   readonly id: SessionId;
   readonly accountId: AccountId;
+  /** Compared with the account's counter now: if that has moved, the account's sessions were ended since. */
+  readonly accountEpoch: SessionEpoch;
 }
 
 /**
@@ -34,9 +37,14 @@ export class SessionService {
 
   /**
    * Starts a 12-hour session for the account at the institution, recorded as the account's own act, and returns
-   * the cookie's token. Its start time comes from the clock, so it compares with other times the app records.
+   * the cookie's token. accountEpoch is the account's session counter as read with the password hash that was
+   * checked, so a change that ended the account's sessions after that read also ends this one.
    */
-  async start(institutionId: InstitutionId, accountId: AccountId): Promise<string> {
+  async start(
+    institutionId: InstitutionId,
+    accountId: AccountId,
+    accountEpoch: SessionEpoch,
+  ): Promise<string> {
     const token = newSessionToken();
     const createdAt = this.clock.now();
     const expiresAt = new Date(createdAt.getTime() + SESSION_LIFETIME_MS);
@@ -48,6 +56,7 @@ export class SessionService {
           institution_id: institutionId,
           account_id: accountId,
           token_hash: hashSessionToken(token),
+          account_epoch: accountEpoch,
           created_at: createdAt,
           expires_at: expiresAt,
         })
@@ -70,7 +79,7 @@ export class SessionService {
             .onRef('m.institution_id', '=', 's.institution_id')
             .onRef('m.account_id', '=', 's.account_id'),
         )
-        .select(['s.id', 's.account_id'])
+        .select(['s.id', 's.account_id', 's.account_epoch'])
         .where('s.token_hash', '=', hashSessionToken(token))
         .where('s.institution_id', '=', ctx.institutionId)
         .where('s.revoked_at', 'is', null)
@@ -80,7 +89,11 @@ export class SessionService {
     );
     return row === undefined
       ? null
-      : { id: parseSessionId(row.id), accountId: parseAccountId(row.account_id) };
+      : {
+          id: parseSessionId(row.id),
+          accountId: parseAccountId(row.account_id),
+          accountEpoch: parseSessionEpoch(row.account_epoch),
+        };
   }
 
   /** Ends the session now. The row stays: the app never deletes. */

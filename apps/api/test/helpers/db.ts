@@ -43,6 +43,11 @@ export async function query(
   }
 }
 
+/** Runs statements in one DO block as visionsis_migrator, the way a migration runs, through the superuser URL. */
+export async function asMigrator(adminUrl: string, statements: string): Promise<void> {
+  await query(adminUrl, `do $$ begin set local role visionsis_migrator; ${statements}; end $$`);
+}
+
 /** Starts PostgreSQL in a container and applies every migration as the superuser. */
 export async function startMigratedDb(): Promise<MigratedDb> {
   const container = await new PostgreSqlContainer(POSTGRES_IMAGE).start();

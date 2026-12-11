@@ -42,6 +42,20 @@ export interface AuditChangeLog {
   new_row: Json | null;
   old_row: Json | null;
   row_id: string;
+  secret_columns_changed: Generated<string[]>;
+  seq: Generated<Int8>;
+  table_name: string;
+}
+
+export interface AuditGlobalChangeLog {
+  action: string;
+  actor: string;
+  at: Generated<Timestamp>;
+  id: Generated<string>;
+  new_row: Json | null;
+  old_row: Json | null;
+  row_id: string;
+  secret_columns_changed: Generated<string[]>;
   seq: Generated<Int8>;
   table_name: string;
 }
@@ -53,6 +67,7 @@ export interface PlatformAccount {
   is_operator: Generated<boolean>;
   mfa_secret_enc: string | null;
   password_hash: string | null;
+  session_epoch: Generated<Int8>;
   status: Generated<string>;
 }
 
@@ -91,6 +106,7 @@ export interface PlatformSchemaMigration {
 }
 
 export interface PlatformSession {
+  account_epoch: Int8;
   account_id: string;
   created_at: Timestamp;
   expires_at: Timestamp;
@@ -110,6 +126,7 @@ export interface PlatformSignInThrottle {
 
 export interface DB {
   "audit.change_log": AuditChangeLog;
+  "audit.global_change_log": AuditGlobalChangeLog;
   "platform.account": PlatformAccount;
   "platform.campus": PlatformCampus;
   "platform.institution": PlatformInstitution;

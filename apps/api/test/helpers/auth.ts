@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { parseSetCookie, type SetCookie } from 'cookie';
 import request, { type Response, type Test } from 'supertest';
 import { z } from 'zod';
-import type { AccountStatus } from '../../src/platform/auth/account.service';
+import type { Actor } from '../../src/platform/actor';
+import { AccountService, type AccountStatus } from '../../src/platform/auth/account.service';
 import type { MembershipStatus } from '../../src/platform/auth/membership.service';
 import { Argon2PasswordHasher, PasswordHasher } from '../../src/platform/auth/password-hasher';
 import { Clock } from '../../src/platform/clock/clock';
@@ -14,8 +15,8 @@ import { parseAccountId, type AccountId } from '../../src/platform/ids';
 import { overrideProvider, startTestApp, testConfig, type TestApp } from './app';
 import { TestClock } from './clock';
 import { CountingPasswordHasher } from './counting-password-hasher';
-import { failOnPoolError, query, startTestDb, type TestDb } from './db';
-import { ctxFor, seedInstitution, type TestInstitution } from './tenancy';
+import { failOnPoolError, startTestDb, type TestDb } from './db';
+import { ctxFor, seedInstitution, TEST_ACTOR, type TestInstitution } from './tenancy';
 
 export const SIGN_IN_PATH = '/api/v1/auth/sign-in';
 export const SIGN_OUT_PATH = '/api/v1/auth/sign-out';
@@ -46,6 +47,8 @@ export interface AccountOptions {
   /** The account's password. Null for an account that has none set. */
   readonly password?: string | null;
   readonly status?: AccountStatus;
+  /** Who the account's creation is recorded under. system:test when absent. */
+  readonly actor?: Actor;
 }
 
 /**
@@ -59,8 +62,12 @@ export interface AuthFixture {
   readonly clock: TestClock;
   readonly systemDb: SystemDb;
   readonly tenantDb: TenantDb;
+  /** SystemDb over the superuser connection, for writes the app role may not make, such as creating an account. */
+  readonly superuserDb: SystemDb;
   /** The app's password hasher: the real one, counting its checks. */
   readonly hasher: CountingPasswordHasher;
+  /** The app's own account service. */
+  readonly accounts: AccountService;
   readonly cci: TestInstitution;
   readonly oak: TestInstitution;
   close(): Promise<void>;
@@ -80,9 +87,9 @@ export function emailWithoutAccount(): string {
   return `nobody-${nextCredentials().email}`;
 }
 
-async function closeAll(database: Database | null, testDb: TestDb): Promise<void> {
+async function closeAll(databases: readonly Database[], testDb: TestDb): Promise<void> {
   try {
-    await database?.destroy();
+    await Promise.all(databases.map((database) => database.destroy()));
   } finally {
     await testDb.stop();
   }
@@ -91,9 +98,15 @@ async function closeAll(database: Database | null, testDb: TestDb): Promise<void
 /** Starts the database and the API, and seeds the schools CCI (cci.test.local) and Oak Academy (oak.test.local). */
 export async function startAuthFixture(): Promise<AuthFixture> {
   const testDb = await startTestDb();
-  let database: Database | null = null;
+  const databases: Database[] = [];
   try {
-    database = createDatabase({ url: testDb.url, onPoolError: failOnPoolError });
+    const database = createDatabase({ url: testDb.url, onPoolError: failOnPoolError });
+    databases.push(database);
+    const superuserDatabase = createDatabase({
+      url: testDb.adminUrl,
+      onPoolError: failOnPoolError,
+    });
+    databases.push(superuserDatabase);
     const systemDb = new SystemDb(database);
     const tenantDb = new TenantDb(database);
     const cci = await seedInstitution(systemDb, { slug: 'cci', name: 'CCI' });
@@ -104,7 +117,6 @@ export async function startAuthFixture(): Promise<AuthFixture> {
       config: testConfig(testDb),
       overrides: [overrideProvider(Clock, clock), overrideProvider(PasswordHasher, hasher)],
     });
-    const opened = database;
     return {
       testDb,
       app,
@@ -112,19 +124,21 @@ export async function startAuthFixture(): Promise<AuthFixture> {
       clock,
       systemDb,
       tenantDb,
+      superuserDb: new SystemDb(superuserDatabase),
       hasher,
+      accounts: app.get(AccountService),
       cci,
       oak,
       close: async (): Promise<void> => {
         try {
           await app.close();
         } finally {
-          await closeAll(opened, testDb);
+          await closeAll(databases, testDb);
         }
       },
     };
   } catch (error: unknown) {
-    await closeAll(database, testDb);
+    await closeAll(databases, testDb);
     throw error;
   }
 }
@@ -141,12 +155,16 @@ export async function createAccount(
   const email = options.email ?? credentials.email;
   const password = options.password === undefined ? credentials.password : options.password;
   const passwordHash = password === null ? null : await fx.hasher.hash(password);
-  const { rows } = await query(
-    fx.testDb.adminUrl,
-    'insert into platform.account (email, password_hash, status) values ($1, $2, $3) returning id',
-    [email, passwordHash, options.status ?? 'active'],
+  const row = await fx.superuserDb.run(
+    (trx) =>
+      trx
+        .insertInto('platform.account')
+        .values({ email, password_hash: passwordHash, status: options.status ?? 'active' })
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    { actor: options.actor ?? TEST_ACTOR },
   );
-  return { id: parseAccountId(rows[0]?.['id']), email, password: password ?? '' };
+  return { id: parseAccountId(row.id), email, password: password ?? '' };
 }
 
 /** Makes the account a member of the institution, as the app role inside the institution's transaction. */
@@ -177,16 +195,17 @@ export async function createMember(
   return account;
 }
 
-/** Changes an account's status through the superuser connection. */
+/** Changes an account's status, and nothing else, as the app role through SystemDb, recorded as system:test. */
 export async function setAccountStatus(
   fx: AuthFixture,
   account: TestAccount,
   status: AccountStatus,
 ): Promise<void> {
-  await query(fx.testDb.adminUrl, 'update platform.account set status = $1 where id = $2', [
-    status,
-    account.id,
-  ]);
+  await fx.systemDb.run(
+    (trx) =>
+      trx.updateTable('platform.account').set({ status }).where('id', '=', account.id).execute(),
+    { actor: TEST_ACTOR },
+  );
 }
 
 /** Changes a membership's status as the app role inside the institution's transaction. */

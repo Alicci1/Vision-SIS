@@ -80,13 +80,14 @@ describe('sessions', () => {
     );
     expect(sessions.rows).toHaveLength(1);
     expect(sessions.rows[0]?.['token_hash']).toEqual(sha256(token));
+    // Sessions are not audited row by row: no entry of either log is for a session, and none holds the token.
     const audit = await query(
       fx.testDb.adminUrl,
-      `select old_row::text as old, new_row::text as new from audit.change_log
-       where table_name = 'platform.session' and new_row->>'account_id' = $1`,
-      [ada.id],
+      `select table_name as "tableName", to_jsonb(e)::text as entry from audit.change_log e
+       union all
+       select table_name, to_jsonb(g)::text from audit.global_change_log g`,
     );
-    expect(audit.rows).toHaveLength(2);
+    expect(audit.rows.filter((entry) => entry['tableName'] === 'platform.session')).toEqual([]);
     const stored = JSON.stringify([sessions.rows[0]?.['row'], audit.rows]);
     const tokenBytes = Buffer.from(token, 'base64url');
     for (const form of [token, tokenBytes.toString('hex'), tokenBytes.toString('base64')]) {
@@ -156,6 +157,7 @@ describe('sessions', () => {
             institution_id: fx.cci.id,
             account_id: oakOnly.id,
             token_hash: sha256('a token never issued'),
+            account_epoch: '0',
             created_at: now,
             expires_at: new Date(now.getTime() + SESSION_MS),
           })
@@ -188,7 +190,7 @@ describe('sessions', () => {
     await expectUnauthorized(OAK_HOST, cookie);
   });
 
-  it('records the account as the actor of its session starting and ending', async () => {
+  it('records no audit entry when a session starts and ends', async () => {
     const ada = await createMember(fx, [fx.cci]);
     const cookie = await signIn(fx.api, CCI_HOST, ada);
     await postSignOut(fx.api, CCI_HOST, cookie).expect(204);
@@ -198,11 +200,7 @@ describe('sessions', () => {
        where table_name = 'platform.session' and new_row->>'account_id' = $1 order by seq`,
       [ada.id],
     );
-    const actor = `account:${ada.id}`;
-    expect(rows).toEqual([
-      { action: 'insert', actor, revoked: false },
-      { action: 'update', actor, revoked: true },
-    ]);
+    expect(rows).toEqual([]);
   });
 
   it.each([

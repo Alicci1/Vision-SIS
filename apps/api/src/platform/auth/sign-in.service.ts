@@ -44,6 +44,7 @@ export class SignInService {
     if (!(await this.throttle.recordSuccess(emailKey))) {
       return null;
     }
-    return this.sessions.start(ctx.institutionId, credentials.accountId);
+    // The counter read with the hash just checked: if the password changed since, this session is already stale.
+    return this.sessions.start(ctx.institutionId, credentials.accountId, credentials.sessionEpoch);
   }
 }
