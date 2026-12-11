@@ -253,15 +253,15 @@ Added after Task 5 at Ali's decision (answer to question 1 in `docs/PROGRESS.md`
 - Sign-in success, failure and lockout are security events, not row changes. They come in a later task and are listed under "Known gaps" in `docs/PROGRESS.md`.
 - Produces: ending sessions across schools (Ali's follow-up 1).
   - Sessions are row-protected per school, so code running for one school cannot see a person's sessions at another. Rather than add a database function that crosses that boundary, each request checks the session against the account.
-  - Column `platform.account.sessions_valid_after timestamptz` (null means none).
-  - `AuthGuard` rejects, with the same 401 as any other bad session, a session whose `created_at` is earlier than its account's `sessions_valid_after`, at every school.
-  - `AccountService.endAllSessions(actor, accountId)` sets `sessions_valid_after` to the clock's now.
-  - `AccountService.changePassword(actor, accountId, newPassword)` sets the new argon2id hash and `sessions_valid_after` in one statement. Both changes are audited in the global log, with the hash recorded only as changed.
+  - Column `platform.account.session_epoch bigint not null default 0`, a counter that only goes up. Every session stores `account_epoch`, the account's counter when the session began. Sign-in reads the password hash, the status and the counter in one query, so a change that commits after that read always makes the new session stale. (The first version compared timestamps; review showed a sign-in in flight with the old password could outlive a password change, so ordering uses a counter, not the clock.)
+  - `AuthGuard` rejects, with the same 401 as any other bad session, a session whose `account_epoch` differs from its account's `session_epoch`, at every school.
+  - `AccountService.endAllSessions(actor, accountId)` adds one to `session_epoch`.
+  - `AccountService.changePassword(actor, accountId, newPassword)` sets the new argon2id hash and adds one to `session_epoch` in one statement. Both changes are audited in the global log, with the hash recorded only as changed.
   - Task 7's multi-factor reset and a later "sign out everywhere" call `endAllSessions`.
-  - A disabled account is already refused by `AuthGuard` at every school. `AccountService.setStatus(actor, accountId, 'disabled')` also sets `sessions_valid_after`, so re-enabling the account does not bring its old sessions back.
+  - A disabled account is already refused by `AuthGuard` at every school. `AccountService.setStatus(actor, accountId, 'disabled')` also adds one to `session_epoch`, so re-enabling the account does not bring its old sessions back.
   - The temporary sign-in lockout does not end sessions: otherwise anyone could sign a person out everywhere by entering five wrong passwords.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('records an account change in the global log with its actor', async () => {
@@ -287,11 +287,11 @@ it('does not bring old sessions back when a disabled account is enabled again', 
 // Both checks: a column named *_hash, *_enc, wrapped_* or containing "secret" in an audited table must be declared secret.
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Write `0007_global_audit.sql`.** Re-run `enable_global_table` on `platform.institution` and `platform.account` with their secret columns, and remove the audit trigger from `platform.session`.
-- [ ] **Step 4: Give `SystemDb` writes an actor** and pass one from every caller and test helper that writes a global table. Add `sessions_valid_after`, `endAllSessions`, `changePassword` and the `AuthGuard` check.
-- [ ] **Step 5: Run.** Expected: PASS, with every existing test passing unchanged.
-- [ ] **Step 6: Commit.** `feat: global audit log`
+- [x] **Step 2: Run.** Expected: FAIL.
+- [x] **Step 3: Write `0007_global_audit.sql`.** Re-run `enable_global_table` on `platform.institution` and `platform.account` with their secret columns, and remove the audit trigger from `platform.session`.
+- [x] **Step 4: Give `SystemDb` writes an actor** and pass one from every caller and test helper that writes a global table. Add `session_epoch`, `endAllSessions`, `changePassword`, `setStatus` and the `AuthGuard` check.
+- [x] **Step 5: Run.** Expected: PASS, with every existing test passing unchanged.
+- [x] **Step 6: Commit.** `feat: global audit log`
 
 ### Task 6: Encryption and per-institution keys
 

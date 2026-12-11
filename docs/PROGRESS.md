@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 5: Accounts, memberships and local sign-in (commit `feb1edc`)
-- **Next task:** Phase 0, Task 5A: Global audit log
+- **Last finished task:** Phase 0, Task 5A: Global audit log (commit `be72c9b`)
+- **Next task:** Phase 0, Task 6: Encryption and per-institution keys
 
 ## Phases
 
@@ -17,7 +17,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (5 of 17 tasks done; Task 5A added) | |
+| 0 | Foundation | building (6 of 17 tasks done; Task 5A added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -63,7 +63,7 @@ Answers from Ali:
   - Two more tables have no global audit trigger, named in the plan: `platform.sign_in_throttle` (the unaudited counter table the answer asked for) and `platform.schema_migration` (the migration runner's own bookkeeping).
 - **Ali accepted the global audit decisions above (2026-12-10)**, including that only the database trigger writes the global log. He added three follow-ups:
   1. **Ending sessions across schools.** A password change, a multi-factor reset, an administrative account lock or "sign out everywhere" must end every session the account has, at every school. This is built in Task 5A, as Ali's second option: a check on every request.
-     - The account gets `sessions_valid_after`, and every request refuses a session that began before it.
+     - The account gets a counter (`session_epoch`) that only goes up, and each session records its value at sign-in; every request refuses a session whose value is behind the account's. (A first version compared timestamps; review showed a sign-in in flight with the old password could outlive the change, so it became a counter. See Task 5A below.)
      - No database function crosses the per-school row protection.
      - Test: a person signed in at two schools changes their password, and the other school's session is refused.
      - The temporary lockout after five wrong passwords does not end sessions, because then anyone could sign a person out everywhere by guessing wrong five times. A disabled account is already refused at every school.
@@ -131,6 +131,16 @@ Task 5:
 - Until Task 7 and Task 9, sign-in never asks for multi-factor and `/auth/me` returns no permissions. (`feb1edc`)
 - Migration numbers in the plan are names, not reservations: each task takes the next free number (Task 5A is `0007`, Task 6 `0008`). (no commit)
 
+Task 5A:
+
+- The global audit log `audit.global_change_log` records every insert and update on `platform.institution` and `platform.account`, with who made it. The app role cannot read it, write it, or run the function that writes it; only the database trigger writes it, so application code cannot forge an entry. (`be72c9b`)
+- Secret columns are declared when a table's audit is set up (`platform.enable_global_table(t, secret_columns)`, `platform.enable_tenant_table(t, secret_columns)`). A secret's value never enters either log; the log records only that it changed. Declared now: the account's `password_hash` and `mfa_secret_enc`. Re-running the set-up with a list that drops a declared secret is refused, so a mistake cannot start logging hashes. (`be72c9b`)
+- The table-rules test now also covers every global table. It allows only the plan's exceptions: `platform.session` (keeps row protection, no audit trigger), `platform.sign_in_throttle`, `platform.schema_migration`, and the audit tables. Any column named like a secret (`*_hash`, `*_enc`, `wrapped_*`, or containing `secret`, `password`, `token` or `private_key`) must be declared secret. (`be72c9b`)
+- Ending sessions at every school uses a counter, not a time. The account's `session_epoch` goes up by one on a password change, on "end all sessions", and when the account is disabled. Every session stores the value at sign-in, and a session whose value no longer matches is refused. Sign-in reads the password and the counter together, so a password change during someone's sign-in with the old password always ends that new session. The counter can never go down, for any database role. (`be72c9b`)
+- Writes to global tables need a named actor: `SystemDb.run(fn)` stays for reads, and writes go through a path that takes an actor. A write with no actor is refused. (`be72c9b`)
+- Two Task 5 tests asserted that a session's start and end were audited. Ali's answer removed session auditing, so they now assert there is no audit entry; the check that the sign-in token is stored nowhere covers both logs. The kickoff asks to stop before changing a test; this was treated as covered by Ali's decision and reported to him. (`be72c9b`)
+- The audit trigger checks who made a change in one shared database function used by both logs. (`be72c9b`)
+
 ## Not verified
 
 - The CI workflow (`.github/workflows/ci.yml`) has not been seen running on GitHub yet; all checks pass locally.
@@ -194,3 +204,12 @@ Deferred small findings from Task 5 review:
 - Some validation messages name the wrong rule (a number as email says "must not contain a control character"; a missing password names the length limit).
 - The throttle's concurrency test checks the responses and the lock but not the stored row; a manual probe confirmed the row.
 - `apps/api/test/helpers/auth.ts` is 268 lines; split the cookie and HTTP helpers on the next addition.
+
+Deferred small findings from Task 5A review:
+
+- The app role can raise an account's session counter to its maximum value. Sign-in still works, but password changes and "end all sessions" then fail until the table owner resets it. No application code does this; the counter rule could allow only "same or one more". Decide in the phase review.
+- `RequestContext.actor` is plain text; only global writes use the checked actor type. Tests of the database refusals need raw text.
+- `changePassword` accepts any password and throws a plain error for an unknown account. It needs a password policy and a typed error before a route calls it.
+- Renaming a secret column needs its audit trigger dropped first, on purpose.
+- Some files are near or over 300 lines (`0007_global_audit.sql`, `audit-functions.int.spec.ts`, `audit-global.int.spec.ts`, `helpers/auth.ts`, `table-rules.int.spec.ts`); split on the next addition.
+- The app role may insert session rows directly with raw SQL (it must, to sign people in); only the application decides their values.
