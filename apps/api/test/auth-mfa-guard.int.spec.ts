@@ -1,4 +1,4 @@
-// When a session must pass multi-factor sign-in: its membership requires it (a stand-in until roles, Task 9), or its
+// When a session must pass multi-factor sign-in: a role the member holds at the school requires it, or its
 // account has confirmed an enrolment, so a person who set up a second factor is asked for it at every school. The
 // requirement is read again on every request. Until the session passes, the guard answers 403 mfa_required on every
 // signed-in route except the ones marked for it: enrolment, verification and sign-out. The mark is on the route itself;
@@ -93,7 +93,7 @@ describe('when multi-factor sign-in is required', () => {
     });
   }
 
-  it('asks a member whose membership requires it, at sign-in and on every signed-in route', async () => {
+  it('asks a member whose role requires it, at sign-in and on every signed-in route', async () => {
     const ada = await createMember(fx, [fx.cci]);
     await setMfaRequired(fx, ada, fx.cci);
     const { mfaRequired, cookie } = await signInAt(CCI_HOST, ada);
@@ -138,7 +138,7 @@ describe('when multi-factor sign-in is required', () => {
       .expect(204);
   });
 
-  it('asks only at the school whose membership requires it, while the account has no enrolment', async () => {
+  it('asks only at the school where a role requires it, while the account has no enrolment', async () => {
     const dual = await createMember(fx, [fx.cci, fx.oak]);
     await setMfaRequired(fx, dual, fx.cci);
     const atOak = await signInAt(OAK_HOST, dual);

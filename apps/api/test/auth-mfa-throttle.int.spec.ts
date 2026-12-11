@@ -35,7 +35,7 @@ const CODES_WITHOUT_SECRET = 8;
 /** Six digits, sent where no code can be right. */
 const ANY_CODE = '123456';
 
-/** A member of CCI whose membership requires multi-factor sign-in, signed in, with an enrolment started. */
+/** A member of CCI holding a role that requires multi-factor sign-in, signed in, with an enrolment started. */
 interface Enrolling {
   readonly account: TestAccount;
   readonly cookie: string;

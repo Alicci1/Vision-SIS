@@ -1,7 +1,7 @@
 // The role routes under /api/v1/roles: list, create (blank or as a copy), rename, change whether MFA is required, replace
 // the keys, and archive. Each needs platform.role.manage institution-wide. Nothing is deleted: a removed key and an
 // archived role stay as archived rows, and there is no DELETE route. An id that is unknown or another school's is 404.
-// Assignments: access-scope.int.spec.ts.
+// Assignments: access-assignments.int.spec.ts.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { bodyOf } from './helpers/app';

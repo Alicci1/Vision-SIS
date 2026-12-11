@@ -41,7 +41,7 @@ const POLL_ATTEMPTS = 250;
 const countSchema = z.object({ n: z.number() });
 const verifiedSchema = z.object({ verified: z.boolean() });
 
-/** A member of CCI whose membership requires multi-factor sign-in, signed in, with an enrolment started. */
+/** A member of CCI holding a role that requires multi-factor sign-in, signed in, with an enrolment started. */
 interface Enrolling {
   readonly account: TestAccount;
   readonly cookie: string;
