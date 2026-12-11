@@ -93,6 +93,8 @@ export interface TestAppOptions {
   readonly config: AppConfig;
   /** Controllers that exist only for a test, mounted beside the real ones. */
   readonly controllers?: Type<unknown>[];
+  /** Modules that exist only for a test, for test controllers that need the app's providers, such as AuthGuard. */
+  readonly imports?: Type<unknown>[];
   /** Providers replaced for this app only. Everything else is built as main.ts builds it. */
   readonly overrides?: readonly ProviderOverride[];
 }
@@ -114,7 +116,7 @@ function isHttpServer(value: unknown): value is Server {
 export async function startTestApp(options: TestAppOptions): Promise<TestApp> {
   const logger = new CollectingLogger();
   let builder = Test.createTestingModule({
-    imports: [AppModule.forRoot(options.config)],
+    imports: [AppModule.forRoot(options.config), ...(options.imports ?? [])],
     controllers: options.controllers ?? [],
   });
   for (const { provide, useValue } of options.overrides ?? []) {

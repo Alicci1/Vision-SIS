@@ -12,12 +12,14 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ApiError, ErrorResponse } from '../http/error-response';
 import { getContext, getInstitution } from '../tenancy/request-context';
+import { AllowBeforeMfa } from './allow-before-mfa';
 import { AuthGuard } from './auth.guard';
 import { MeAccountResponse, MeInstitutionResponse, MeResponse } from './me.response';
 import { clearSessionCookie, setSessionCookie } from './session-cookie';
@@ -31,6 +33,7 @@ import { getSignedIn } from './signed-in';
 // belong to this institution, or which are locked.
 const SIGN_IN_FAILED = new ErrorResponse({ error: 'sign_in_failed', message: 'Sign-in failed.' });
 const NOT_SIGNED_IN = 'No valid session for this address.';
+const MFA_NOT_PASSED = 'mfa_required: the session must pass multi-factor sign-in first.';
 
 /** Local sign-in with email and password, sign-out, and who is signed in. */
 @Controller('auth')
@@ -56,18 +59,19 @@ export class AuthController {
     @Res({ passthrough: true }) res: ServerResponse,
     @Body() body: SignInRequest,
   ): Promise<SignInResponse> {
-    const token = await this.signInService.signIn(getContext(req), body.email, body.password);
-    if (token === null) {
+    const signedIn = await this.signInService.signIn(getContext(req), body.email, body.password);
+    if (signedIn === null) {
       throw new ApiError(HttpStatus.UNAUTHORIZED, SIGN_IN_FAILED);
     }
-    setSessionCookie(res, token);
-    // No account is required to pass multi-factor sign-in until that is built.
-    return new SignInResponse({ mfaRequired: false });
+    setSessionCookie(res, signedIn.token);
+    return new SignInResponse({ mfaRequired: signedIn.mfaRequired });
   }
 
   @Post('sign-out')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(AuthGuard)
+  // Signing out must never wait for a second factor.
+  @AllowBeforeMfa()
   @ApiNoContentResponse({ description: 'Signed out. Clears the __Host-vsid session cookie.' })
   @ApiUnauthorizedResponse({ type: ErrorResponse, description: NOT_SIGNED_IN })
   async signOut(
@@ -82,6 +86,7 @@ export class AuthController {
   @UseGuards(AuthGuard)
   @ApiOkResponse({ type: MeResponse })
   @ApiUnauthorizedResponse({ type: ErrorResponse, description: NOT_SIGNED_IN })
+  @ApiForbiddenResponse({ type: ErrorResponse, description: MFA_NOT_PASSED })
   me(@Req() req: IncomingMessage): MeResponse {
     const { account } = getSignedIn(req);
     const institution = getInstitution(req);

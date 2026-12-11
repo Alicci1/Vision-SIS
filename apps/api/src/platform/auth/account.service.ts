@@ -19,13 +19,14 @@ const NO_DATA_FOUND = 'P0002';
 const noDataFoundSchema = z.object({ code: z.literal(NO_DATA_FOUND) });
 
 /**
- * What a password sign-in checks, read together: the account, its stored password hash, and its session counter at
- * that moment, which the session the sign-in starts records.
+ * What a password sign-in checks, read together: the account, its stored password hash, its session counter at that
+ * moment, which the session the sign-in starts records, and whether it has confirmed a multi-factor enrolment.
  */
 export interface PasswordCredentials {
   readonly accountId: AccountId;
   readonly passwordHash: string;
   readonly sessionEpoch: SessionEpoch;
+  readonly mfaEnrolled: boolean;
 }
 
 /** A signed-in account, as the API shows it. */
@@ -34,11 +35,17 @@ export interface AccountSummary {
   readonly email: string;
 }
 
+/** The account of a valid session, and whether it has confirmed a multi-factor enrolment. */
+export interface SessionAccount {
+  readonly summary: AccountSummary;
+  readonly mfaEnrolled: boolean;
+}
+
 /**
  * Global sign-in accounts. They hold credentials only and sit outside row security, so they go through SystemDb.
- * Every change is one call to a database function in the app_api schema, because the app role may not write the
+ * Every change here is one call to a database function in the app_api schema, because the app role may not write the
  * session counter or the password hash itself. Each is recorded in the global audit log under the actor the caller
- * names, with the password hash recorded only as changed.
+ * names, with the password hash recorded only as changed. The multi-factor columns are written by MfaService.
  */
 @Injectable()
 export class AccountService {
@@ -49,14 +56,14 @@ export class AccountService {
 
   /**
    * The credentials of the active account with this email, compared without regard to case, in one query so the hash,
-   * the status and the session counter come from one moment. Null when no account has the email, or it is disabled,
-   * or it has no password.
+   * the status, the session counter and the enrolment come from one moment. Null when no account has the email, or it
+   * is disabled, or it has no password.
    */
   async passwordCredentials(emailKey: EmailKey): Promise<PasswordCredentials | null> {
     const row = await this.systemDb.run((trx) =>
       trx
         .selectFrom('platform.account')
-        .select(['id', 'password_hash', 'session_epoch'])
+        .select(['id', 'password_hash', 'session_epoch', 'mfa_enrolled_at'])
         .where('email', '=', emailKey)
         .where('status', '=', ACTIVE)
         .executeTakeFirst(),
@@ -68,6 +75,7 @@ export class AccountService {
       accountId: parseAccountId(row.id),
       passwordHash: row.password_hash,
       sessionEpoch: parseSessionEpoch(row.session_epoch),
+      mfaEnrolled: row.mfa_enrolled_at !== null,
     };
   }
 
@@ -78,17 +86,22 @@ export class AccountService {
   async findForSession(
     accountId: AccountId,
     sessionEpoch: SessionEpoch,
-  ): Promise<AccountSummary | null> {
+  ): Promise<SessionAccount | null> {
     const row = await this.systemDb.run((trx) =>
       trx
         .selectFrom('platform.account')
-        .select(['id', 'email'])
+        .select(['id', 'email', 'mfa_enrolled_at'])
         .where('id', '=', accountId)
         .where('status', '=', ACTIVE)
         .where('session_epoch', '=', sessionEpoch)
         .executeTakeFirst(),
     );
-    return row === undefined ? null : { id: parseAccountId(row.id), email: row.email };
+    return row === undefined
+      ? null
+      : {
+          summary: { id: parseAccountId(row.id), email: row.email },
+          mfaEnrolled: row.mfa_enrolled_at !== null,
+        };
   }
 
   /**

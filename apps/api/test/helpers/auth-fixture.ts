@@ -1,0 +1,108 @@
+import type { Type } from '@nestjs/common';
+import request from 'supertest';
+import { AccountService } from '../../src/platform/auth/account.service';
+import { Argon2PasswordHasher, PasswordHasher } from '../../src/platform/auth/password-hasher';
+import { TotpChecker } from '../../src/platform/auth/totp-checker';
+import { Clock } from '../../src/platform/clock/clock';
+import { createDatabase } from '../../src/platform/db/pool';
+import { SystemDb } from '../../src/platform/db/system-db';
+import { TenantDb } from '../../src/platform/db/tenant-db';
+import type { Database } from '../../src/platform/db/types';
+import { overrideProvider, startTestApp, testConfig, type TestApp } from './app';
+import { TestClock } from './clock';
+import { CountingPasswordHasher } from './counting-password-hasher';
+import { CountingTotpChecker } from './counting-totp-checker';
+import { failOnPoolError, startTestDb, type TestDb } from './db';
+import { seedInstitution, type TestInstitution } from './tenancy';
+
+export type Api = ReturnType<typeof request>;
+
+/**
+ * A running API on its own database, with a clock the test moves, a password hasher and a code checker that count
+ * their checks, and two schools: cci and oak.
+ */
+export interface AuthFixture {
+  readonly testDb: TestDb;
+  readonly app: TestApp;
+  readonly api: Api;
+  readonly clock: TestClock;
+  readonly systemDb: SystemDb;
+  readonly tenantDb: TenantDb;
+  /** SystemDb over the superuser connection, for writes the app role may not make, such as creating an account. */
+  readonly superuserDb: SystemDb;
+  /** The app's password hasher: the real one, counting its checks. */
+  readonly hasher: CountingPasswordHasher;
+  /** The app's code checker: the real one, counting the codes it checks. */
+  readonly totp: CountingTotpChecker;
+  /** The app's own account service. */
+  readonly accounts: AccountService;
+  readonly cci: TestInstitution;
+  readonly oak: TestInstitution;
+  close(): Promise<void>;
+}
+
+async function closeAll(databases: readonly Database[], testDb: TestDb): Promise<void> {
+  try {
+    await Promise.all(databases.map((database) => database.destroy()));
+  } finally {
+    await testDb.stop();
+  }
+}
+
+/**
+ * Starts the database and the API, and seeds the schools CCI (cci.test.local) and Oak Academy (oak.test.local).
+ * Modules given are mounted beside the app's, for test-only routes.
+ */
+export async function startAuthFixture(imports: Type<unknown>[] = []): Promise<AuthFixture> {
+  const testDb = await startTestDb();
+  const databases: Database[] = [];
+  try {
+    const database = createDatabase({ url: testDb.url, onPoolError: failOnPoolError });
+    databases.push(database);
+    const superuserDatabase = createDatabase({
+      url: testDb.adminUrl,
+      onPoolError: failOnPoolError,
+    });
+    databases.push(superuserDatabase);
+    const systemDb = new SystemDb(database);
+    const tenantDb = new TenantDb(database);
+    const cci = await seedInstitution(systemDb, { slug: 'cci', name: 'CCI' });
+    const oak = await seedInstitution(systemDb, { slug: 'oak', name: 'Oak Academy' });
+    const hasher = new CountingPasswordHasher(await Argon2PasswordHasher.create());
+    const clock = new TestClock();
+    const totp = new CountingTotpChecker();
+    const app = await startTestApp({
+      config: testConfig(testDb),
+      imports,
+      overrides: [
+        overrideProvider(Clock, clock),
+        overrideProvider(PasswordHasher, hasher),
+        overrideProvider(TotpChecker, totp),
+      ],
+    });
+    return {
+      testDb,
+      app,
+      api: request(app.server),
+      clock,
+      systemDb,
+      tenantDb,
+      superuserDb: new SystemDb(superuserDatabase),
+      hasher,
+      totp,
+      accounts: app.get(AccountService),
+      cci,
+      oak,
+      close: async (): Promise<void> => {
+        try {
+          await app.close();
+        } finally {
+          await closeAll(databases, testDb);
+        }
+      },
+    };
+  } catch (error: unknown) {
+    await closeAll(databases, testDb);
+    throw error;
+  }
+}

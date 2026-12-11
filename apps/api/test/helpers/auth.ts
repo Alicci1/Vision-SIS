@@ -1,22 +1,16 @@
 import { createHash } from 'node:crypto';
 import { parseSetCookie, type SetCookie } from 'cookie';
-import request, { type Response, type Test } from 'supertest';
+import type { Response, Test } from 'supertest';
 import { z } from 'zod';
 import type { Actor } from '../../src/platform/actor';
-import { AccountService, type AccountStatus } from '../../src/platform/auth/account.service';
+import type { AccountStatus } from '../../src/platform/auth/account.service';
 import type { MembershipStatus } from '../../src/platform/auth/membership.service';
-import { Argon2PasswordHasher, PasswordHasher } from '../../src/platform/auth/password-hasher';
-import { Clock } from '../../src/platform/clock/clock';
-import { createDatabase } from '../../src/platform/db/pool';
-import { SystemDb } from '../../src/platform/db/system-db';
-import { TenantDb } from '../../src/platform/db/tenant-db';
-import type { Database } from '../../src/platform/db/types';
 import { parseAccountId, type AccountId } from '../../src/platform/ids';
-import { overrideProvider, startTestApp, testConfig, type TestApp } from './app';
-import { TestClock } from './clock';
-import { CountingPasswordHasher } from './counting-password-hasher';
-import { failOnPoolError, startTestDb, type TestDb } from './db';
-import { ctxFor, seedInstitution, TEST_ACTOR, type TestInstitution } from './tenancy';
+import type { Api, AuthFixture } from './auth-fixture';
+import { ctxFor, TEST_ACTOR, type TestInstitution } from './tenancy';
+
+// The fixture lives in its own file; every test imports it from here as before.
+export { startAuthFixture, type Api, type AuthFixture } from './auth-fixture';
 
 export const SIGN_IN_PATH = '/api/v1/auth/sign-in';
 export const SIGN_OUT_PATH = '/api/v1/auth/sign-out';
@@ -30,8 +24,6 @@ export const WRONG_PASSWORD = 'not the password';
 export const SESSION_COOKIE = '__Host-vsid';
 const SESSION_COOKIE_PREFIX = `${SESSION_COOKIE}=`;
 const setCookieHeadersSchema = z.array(z.string()).optional();
-
-export type Api = ReturnType<typeof request>;
 
 /** An invented person's sign-in account. */
 export interface TestAccount {
@@ -51,28 +43,6 @@ export interface AccountOptions {
   readonly actor?: Actor;
 }
 
-/**
- * A running API on its own database, with a clock the test moves, a password hasher that counts its checks, and
- * two schools: cci and oak.
- */
-export interface AuthFixture {
-  readonly testDb: TestDb;
-  readonly app: TestApp;
-  readonly api: Api;
-  readonly clock: TestClock;
-  readonly systemDb: SystemDb;
-  readonly tenantDb: TenantDb;
-  /** SystemDb over the superuser connection, for writes the app role may not make, such as creating an account. */
-  readonly superuserDb: SystemDb;
-  /** The app's password hasher: the real one, counting its checks. */
-  readonly hasher: CountingPasswordHasher;
-  /** The app's own account service. */
-  readonly accounts: AccountService;
-  readonly cci: TestInstitution;
-  readonly oak: TestInstitution;
-  close(): Promise<void>;
-}
-
 let accountCount = 0;
 
 /** A new invented email and password, unique in this test file. */
@@ -85,62 +55,6 @@ function nextCredentials(): { readonly email: string; readonly password: string 
 /** An invented email, unique in this test file, that no account has. */
 export function emailWithoutAccount(): string {
   return `nobody-${nextCredentials().email}`;
-}
-
-async function closeAll(databases: readonly Database[], testDb: TestDb): Promise<void> {
-  try {
-    await Promise.all(databases.map((database) => database.destroy()));
-  } finally {
-    await testDb.stop();
-  }
-}
-
-/** Starts the database and the API, and seeds the schools CCI (cci.test.local) and Oak Academy (oak.test.local). */
-export async function startAuthFixture(): Promise<AuthFixture> {
-  const testDb = await startTestDb();
-  const databases: Database[] = [];
-  try {
-    const database = createDatabase({ url: testDb.url, onPoolError: failOnPoolError });
-    databases.push(database);
-    const superuserDatabase = createDatabase({
-      url: testDb.adminUrl,
-      onPoolError: failOnPoolError,
-    });
-    databases.push(superuserDatabase);
-    const systemDb = new SystemDb(database);
-    const tenantDb = new TenantDb(database);
-    const cci = await seedInstitution(systemDb, { slug: 'cci', name: 'CCI' });
-    const oak = await seedInstitution(systemDb, { slug: 'oak', name: 'Oak Academy' });
-    const hasher = new CountingPasswordHasher(await Argon2PasswordHasher.create());
-    const clock = new TestClock();
-    const app = await startTestApp({
-      config: testConfig(testDb),
-      overrides: [overrideProvider(Clock, clock), overrideProvider(PasswordHasher, hasher)],
-    });
-    return {
-      testDb,
-      app,
-      api: request(app.server),
-      clock,
-      systemDb,
-      tenantDb,
-      superuserDb: new SystemDb(superuserDatabase),
-      hasher,
-      accounts: app.get(AccountService),
-      cci,
-      oak,
-      close: async (): Promise<void> => {
-        try {
-          await app.close();
-        } finally {
-          await closeAll(databases, testDb);
-        }
-      },
-    };
-  } catch (error: unknown) {
-    await closeAll(databases, testDb);
-    throw error;
-  }
 }
 
 /**

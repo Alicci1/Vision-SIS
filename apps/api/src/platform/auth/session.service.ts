@@ -21,6 +21,10 @@ export interface ActiveSession {
   readonly accountId: AccountId;
   /** Compared with the account's counter now: if that has moved, the account's sessions were ended since. */
   readonly accountEpoch: SessionEpoch;
+  /** The session has passed multi-factor sign-in. */
+  readonly mfaVerified: boolean;
+  /** The account's membership at the session's school requires multi-factor sign-in, as it stands now. */
+  readonly membershipRequiresMfa: boolean;
 }
 
 /**
@@ -79,7 +83,7 @@ export class SessionService {
             .onRef('m.institution_id', '=', 's.institution_id')
             .onRef('m.account_id', '=', 's.account_id'),
         )
-        .select(['s.id', 's.account_id', 's.account_epoch'])
+        .select(['s.id', 's.account_id', 's.account_epoch', 's.mfa_verified_at', 'm.mfa_required'])
         .where('s.token_hash', '=', hashSessionToken(token))
         .where('s.institution_id', '=', ctx.institutionId)
         .where('s.revoked_at', 'is', null)
@@ -93,6 +97,8 @@ export class SessionService {
           id: parseSessionId(row.id),
           accountId: parseAccountId(row.account_id),
           accountEpoch: parseSessionEpoch(row.account_epoch),
+          mfaVerified: row.mfa_verified_at !== null,
+          membershipRequiresMfa: row.mfa_required,
         };
   }
 

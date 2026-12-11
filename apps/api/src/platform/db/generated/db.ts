@@ -65,6 +65,8 @@ export interface PlatformAccount {
   email: string;
   id: Generated<string>;
   is_operator: Generated<boolean>;
+  mfa_enrolled_at: Timestamp | null;
+  mfa_last_step: Int8 | null;
   mfa_secret_enc: string | null;
   password_hash: string | null;
   session_epoch: Generated<Int8>;
@@ -105,6 +107,7 @@ export interface PlatformMembership {
   account_id: string;
   id: Generated<string>;
   institution_id: string;
+  mfa_required: Generated<boolean>;
   status: Generated<string>;
 }
 
