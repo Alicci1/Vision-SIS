@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import type { AppConfig } from './config/config';
+import { RolesModule } from './platform/access/roles.module';
 import { AuthModule } from './platform/auth/auth.module';
 import { OidcSettings, OidcSettingsModule } from './platform/auth/oidc-settings';
 import { ClockModule } from './platform/clock/clock.module';
@@ -37,6 +38,7 @@ export class AppModule {
         TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
         OidcSettingsModule.forRoot(new OidcSettings(config.OIDC_ALLOW_INSECURE_ISSUER)),
         AuthModule,
+        RolesModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ErrorFilter },

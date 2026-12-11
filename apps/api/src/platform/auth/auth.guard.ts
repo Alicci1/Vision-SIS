@@ -59,7 +59,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
     const mfaRequired = isMfaRequired({
-      membershipRequiresMfa: session.membershipRequiresMfa,
+      rolesRequireMfa: session.rolesRequireMfa,
       accountEnrolled: account.mfaEnrolled,
     });
     const allowed = isAllowedBeforeMfa(this.reflector, context.getHandler());

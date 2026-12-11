@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PERMISSIONS } from '../access/permissions';
 import type { FieldsOf } from '../http/fields-of';
 
 /** The signed-in account. */
@@ -43,7 +44,9 @@ export class MeResponse {
 
   @ApiProperty({
     type: [String],
-    description: 'Permission keys the account holds at this institution.',
+    enum: PERMISSIONS,
+    description:
+      'Permission keys the account holds at this institution, at any scope (institution, campus or own), each once, in code-point order.',
   })
   readonly permissions: readonly string[];
 

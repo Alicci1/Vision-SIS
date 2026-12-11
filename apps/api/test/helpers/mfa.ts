@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Test } from 'supertest';
 import { z } from 'zod';
+import { assignRole, createRole, membershipIdOf, uniqueRoleName } from './access';
 import { bodyOf } from './app';
 import type { Api, AuthFixture, TestAccount } from './auth';
 import { query } from './db';
@@ -89,23 +90,36 @@ export function wrongCodeAt(secret: string, at: Date): string {
   throw new Error('Unreachable: more candidates than accepted codes');
 }
 
-/** Sets whether the account's membership at the school requires multi-factor sign-in, as the app role. */
+/**
+ * Sets whether the account's membership at the school requires multi-factor sign-in, as the app role: required, it
+ * is assigned a new role that requires it; not required, its assignments of every such role are archived.
+ */
 export async function setMfaRequired(
   fx: AuthFixture,
   account: TestAccount,
   institution: TestInstitution,
   required = true,
 ): Promise<void> {
-  await fx.tenantDb.run(ctxFor(institution), async (trx) => {
-    const result = await trx
-      .updateTable('platform.membership')
-      .set({ mfa_required: required })
-      .where('account_id', '=', account.id)
-      .executeTakeFirstOrThrow();
-    if (result.numUpdatedRows !== 1n) {
-      throw new Error('Membership not found');
-    }
-  });
+  if (required) {
+    const roleId = await createRole(fx, institution, {
+      name: uniqueRoleName('Requires MFA'),
+      requiresMfa: true,
+    });
+    await assignRole(fx, { institution, account, roleId });
+    return;
+  }
+  const membershipId = await membershipIdOf(fx, account, institution);
+  await fx.tenantDb.run(ctxFor(institution), (trx) =>
+    trx
+      .updateTable('platform.role_assignment')
+      .set({ archived_at: fx.clock.now() })
+      .where('membership_id', '=', membershipId)
+      .where('archived_at', 'is', null)
+      .where('role_id', 'in', (eb) =>
+        eb.selectFrom('platform.role').select('id').where('requires_mfa', '=', true),
+      )
+      .execute(),
+  );
 }
 
 /** POST /auth/mfa/enroll at the given address with the given Cookie header, if any. */

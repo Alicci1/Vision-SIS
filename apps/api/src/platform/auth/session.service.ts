@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { rolesRequireMfa } from '../access/role-mfa';
 import { accountActor } from '../actor';
 import { Clock } from '../clock/clock';
 import { TenantDb } from '../db/tenant-db';
@@ -26,8 +27,8 @@ export interface ActiveSession {
   readonly mfaVerified: boolean;
   /** How the session was signed in. */
   readonly authMethod: AuthMethod;
-  /** The account's membership at the session's school requires multi-factor sign-in, as it stands now. */
-  readonly membershipRequiresMfa: boolean;
+  /** A role the account holds at the session's school requires multi-factor sign-in, as its roles stand now. */
+  readonly rolesRequireMfa: boolean;
 }
 
 /** A session to start: whose, where, and what its sign-in checked. */
@@ -97,13 +98,13 @@ export class SessionService {
             .onRef('m.institution_id', '=', 's.institution_id')
             .onRef('m.account_id', '=', 's.account_id'),
         )
-        .select([
+        .select((eb) => [
           's.id',
           's.account_id',
           's.account_epoch',
           's.auth_method',
           's.mfa_verified_at',
-          'm.mfa_required',
+          rolesRequireMfa(eb.ref('m.id')).as('roles_require_mfa'),
         ])
         .where('s.token_hash', '=', hashSessionToken(token))
         .where('s.institution_id', '=', ctx.institutionId)
@@ -120,7 +121,7 @@ export class SessionService {
           accountEpoch: parseSessionEpoch(row.account_epoch),
           mfaVerified: row.mfa_verified_at !== null,
           authMethod: parseAuthMethod(row.auth_method),
-          membershipRequiresMfa: row.mfa_required,
+          rolesRequireMfa: row.roles_require_mfa === true,
         };
   }
 

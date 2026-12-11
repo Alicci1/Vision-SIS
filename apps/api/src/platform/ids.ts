@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
+const uuidSchema = z.uuid();
 const institutionIdSchema = z.uuid().brand<'InstitutionId'>();
 const accountIdSchema = z.uuid().brand<'AccountId'>();
 const sessionIdSchema = z.uuid().brand<'SessionId'>();
+const membershipIdSchema = z.uuid().brand<'MembershipId'>();
+const campusIdSchema = z.uuid().brand<'CampusId'>();
+const roleIdSchema = z.uuid().brand<'RoleId'>();
+const roleAssignmentIdSchema = z.uuid().brand<'RoleAssignmentId'>();
+const departmentIdSchema = z.uuid().brand<'DepartmentId'>();
+const programIdSchema = z.uuid().brand<'ProgramId'>();
 
 /** The id of an institution. Only parseInstitutionId produces one. */
 export type InstitutionId = z.infer<typeof institutionIdSchema>;
@@ -10,6 +17,18 @@ export type InstitutionId = z.infer<typeof institutionIdSchema>;
 export type AccountId = z.infer<typeof accountIdSchema>;
 /** The id of a sign-in session at one institution. Only parseSessionId produces one. */
 export type SessionId = z.infer<typeof sessionIdSchema>;
+/** The id of an account's membership of one institution. Only parseMembershipId produces one. */
+export type MembershipId = z.infer<typeof membershipIdSchema>;
+/** The id of a campus. Only parseCampusId produces one. */
+export type CampusId = z.infer<typeof campusIdSchema>;
+/** The id of a permission role. Only parseRoleId produces one. */
+export type RoleId = z.infer<typeof roleIdSchema>;
+/** The id of a role's assignment to a member. Only parseRoleAssignmentId produces one. */
+export type RoleAssignmentId = z.infer<typeof roleAssignmentIdSchema>;
+/** The id of a department, as a permission check names it. Its table arrives in a later phase. */
+export type DepartmentId = z.infer<typeof departmentIdSchema>;
+/** The id of a program, as a permission check names it. Its table arrives in a later phase. */
+export type ProgramId = z.infer<typeof programIdSchema>;
 
 function parseUuid<S extends z.ZodType>(schema: S, value: unknown, label: string): z.output<S> {
   const result = schema.safeParse(value);
@@ -33,4 +52,39 @@ export function parseAccountId(value: unknown): AccountId {
 /** Checks that value is a UUID and brands it as a session id. Throws otherwise. */
 export function parseSessionId(value: unknown): SessionId {
   return parseUuid(sessionIdSchema, value, 'session id');
+}
+
+/** Checks that value is a UUID and brands it as a membership id. Throws otherwise. */
+export function parseMembershipId(value: unknown): MembershipId {
+  return parseUuid(membershipIdSchema, value, 'membership id');
+}
+
+/** Checks that value is a UUID and brands it as a campus id. Throws otherwise. */
+export function parseCampusId(value: unknown): CampusId {
+  return parseUuid(campusIdSchema, value, 'campus id');
+}
+
+/** Checks that value is a UUID and brands it as a role id. Throws otherwise. */
+export function parseRoleId(value: unknown): RoleId {
+  return parseUuid(roleIdSchema, value, 'role id');
+}
+
+/** Checks that value is a UUID and brands it as a role assignment id. Throws otherwise. */
+export function parseRoleAssignmentId(value: unknown): RoleAssignmentId {
+  return parseUuid(roleAssignmentIdSchema, value, 'role assignment id');
+}
+
+/** Checks that value is a UUID and brands it as a department id. Throws otherwise. */
+export function parseDepartmentId(value: unknown): DepartmentId {
+  return parseUuid(departmentIdSchema, value, 'department id');
+}
+
+/** Checks that value is a UUID and brands it as a program id. Throws otherwise. */
+export function parseProgramId(value: unknown): ProgramId {
+  return parseUuid(programIdSchema, value, 'program id');
+}
+
+/** True when value is a UUID as the id parsers accept it. For request validation, so it never disagrees with them. */
+export function isUuid(value: unknown): value is string {
+  return uuidSchema.safeParse(value).success;
 }

@@ -107,7 +107,6 @@ export interface PlatformMembership {
   account_id: string;
   id: Generated<string>;
   institution_id: string;
-  mfa_required: Generated<boolean>;
   status: Generated<string>;
 }
 
@@ -120,6 +119,35 @@ export interface PlatformOidcProvider {
   id: Generated<string>;
   institution_id: string;
   issuer: string;
+}
+
+export interface PlatformRole {
+  archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  name: string;
+  requires_mfa: Generated<boolean>;
+}
+
+export interface PlatformRoleAssignment {
+  archived_at: Timestamp | null;
+  campus_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  membership_id: string;
+  role_id: string;
+  scope_type: string;
+}
+
+export interface PlatformRolePermission {
+  archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  permission_key: string;
+  role_id: string;
 }
 
 export interface PlatformSchemaMigration {
@@ -156,6 +184,9 @@ export interface DB {
   "platform.institution_key": PlatformInstitutionKey;
   "platform.membership": PlatformMembership;
   "platform.oidc_provider": PlatformOidcProvider;
+  "platform.role": PlatformRole;
+  "platform.role_assignment": PlatformRoleAssignment;
+  "platform.role_permission": PlatformRolePermission;
   "platform.schema_migration": PlatformSchemaMigration;
   "platform.session": PlatformSession;
   "platform.sign_in_throttle": PlatformSignInThrottle;

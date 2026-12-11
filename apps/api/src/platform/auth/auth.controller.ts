@@ -17,6 +17,7 @@ import {
   ApiOkResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Access } from '../access/access.service';
 import { ApiError, ErrorResponse } from '../http/error-response';
 import { getContext, getInstitution } from '../tenancy/request-context';
 import { AllowBeforeMfa } from './allow-before-mfa';
@@ -41,6 +42,7 @@ export class AuthController {
   constructor(
     private readonly signInService: SignInService,
     private readonly sessions: SessionService,
+    private readonly access: Access,
   ) {}
 
   @Post('sign-in')
@@ -87,7 +89,7 @@ export class AuthController {
   @ApiOkResponse({ type: MeResponse })
   @ApiUnauthorizedResponse({ type: ErrorResponse, description: NOT_SIGNED_IN })
   @ApiForbiddenResponse({ type: ErrorResponse, description: MFA_NOT_PASSED })
-  me(@Req() req: IncomingMessage): MeResponse {
+  async me(@Req() req: IncomingMessage): Promise<MeResponse> {
     const { account } = getSignedIn(req);
     const institution = getInstitution(req);
     return new MeResponse({
@@ -97,8 +99,7 @@ export class AuthController {
         slug: institution.slug,
         name: institution.name,
       }),
-      // Permissions come with roles.
-      permissions: [],
+      permissions: await this.access.permissionsOf(getContext(req)),
     });
   }
 }

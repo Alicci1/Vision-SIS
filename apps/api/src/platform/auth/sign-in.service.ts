@@ -61,7 +61,7 @@ export class SignInService {
       return null;
     }
     const mfaRequired = isMfaRequired({
-      membershipRequiresMfa: membership.mfaRequired,
+      rolesRequireMfa: membership.rolesRequireMfa,
       accountEnrolled: credentials.mfaEnrolled,
     });
     // A sign-in that still needs its second factor has not succeeded yet, so its failures stay counted until a code is

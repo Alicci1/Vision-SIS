@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccessModule } from '../access/access.module';
 import { AccountService } from './account.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
@@ -17,9 +18,11 @@ import { TotpChecker } from './totp-checker';
 
 /**
  * Accounts, memberships, sessions, local sign-in, single sign-on and multi-factor sign-in. Other modules protect their
- * routes with AuthGuard, and routes that change the account itself also with PasswordSessionGuard.
+ * routes with AuthGuard or RequirePermission (from AccessModule, which this module re-exports), and routes that change
+ * the account itself also with PasswordSessionGuard.
  */
 @Module({
+  imports: [AccessModule],
   controllers: [AuthController, MfaController, OidcController],
   providers: [
     AccountService,
@@ -40,7 +43,7 @@ import { TotpChecker } from './totp-checker';
     },
   ],
   // The guards and what they need, so a route in another module can use them.
-  exports: [AuthGuard, PasswordSessionGuard, SessionService, AccountService],
+  exports: [AuthGuard, PasswordSessionGuard, SessionService, AccountService, AccessModule],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- a NestJS module is a class that only carries its decorator
 export class AuthModule {}
