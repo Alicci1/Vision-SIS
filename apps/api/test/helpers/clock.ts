@@ -1,0 +1,23 @@
+import { Clock } from '../../src/platform/clock/clock';
+
+/** A fixed moment the test clocks start at, so runs do not depend on the real date. */
+export const TEST_START = new Date('2026-12-10T09:00:00.000Z');
+
+/** A clock that stands still until a test moves it forward. */
+export class TestClock extends Clock {
+  private current: number;
+
+  constructor(start: Date = TEST_START) {
+    super();
+    this.current = start.getTime();
+  }
+
+  override now(): Date {
+    return new Date(this.current);
+  }
+
+  /** Moves the clock forward by the given number of milliseconds. */
+  advance(milliseconds: number): void {
+    this.current += milliseconds;
+  }
+}

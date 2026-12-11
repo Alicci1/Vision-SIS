@@ -2,7 +2,7 @@
 // included, return a generic 500 with no detail; the detail is logged, the request body never is.
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { IsString } from 'class-validator';
-import request from 'supertest';
+import request, { type Test } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/platform/db/pool';
 import { SystemDb } from '../src/platform/db/system-db';
@@ -11,6 +11,8 @@ import { failOnPoolError, startTestDb, type TestDb } from './helpers/db';
 import { seedInstitution } from './helpers/tenancy';
 
 const HOST = 'cci.test.local';
+const ECHO_PATH = '/api/v1/probe/echo';
+const FAIL_PATH = '/api/v1/probe/fail';
 const INTERNAL_ERROR = { error: 'internal_error', message: 'Internal Server Error' };
 const UNSUPPORTED_MEDIA_TYPE = {
   error: 'unsupported_media_type',
@@ -181,6 +183,33 @@ describe('error responses', () => {
     expect(app.logger.textAt('error')).toContain(FAILURE_DETAIL);
     expect(app.logger.textAt('error')).toContain('POST /api/v1/probe/fail');
     expect(app.logger.allText()).not.toContain(BODY_MARKER);
+  });
+
+  // Responses carry personal data, so no browser or proxy may keep a copy, of an error either.
+  it.each<[string, number, () => Test]>([
+    ['a success', 200, () => api.post(ECHO_PATH).set('Host', HOST).send({ name: 'Ada' })],
+    ['a validation error', 400, () => api.post(ECHO_PATH).set('Host', HOST).send({ name: 42 })],
+    [
+      'a malformed body',
+      400,
+      () =>
+        api
+          .post(ECHO_PATH)
+          .set('Host', HOST)
+          .set('Content-Type', 'application/json')
+          .send('{"name":'),
+    ],
+    [
+      'a body that is not JSON',
+      415,
+      () => api.post(ECHO_PATH).set('Host', HOST).set('Content-Type', 'text/plain').send('Ada'),
+    ],
+    ['an unknown host', 404, () => api.get('/api/v1/branding').set('Host', 'nope.test.local')],
+    ['an unknown route', 404, () => api.get('/api/v1/nothing-here').set('Host', HOST)],
+    ['a path outside the API', 404, () => api.get('/elsewhere').set('Host', HOST)],
+    ['an unexpected error', 500, () => api.post(FAIL_PATH).set('Host', HOST).send({ name: 'Ada' })],
+  ])('tells clients never to store %s', async (_case, status, send) => {
+    await send().expect(status).expect('Cache-Control', 'no-store');
   });
 
   it('returns the same generic 500 when the database refuses the connection', async () => {

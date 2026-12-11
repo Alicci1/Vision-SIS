@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAccountId, parseInstitutionId } from '../src/platform/ids';
+import { parseAccountId, parseInstitutionId, parseSessionId } from '../src/platform/ids';
 
 const VALID_UUID = '3f1c2a9e-8b7d-4c6e-9a5f-0d1e2f3a4b5c';
 const NOT_UUIDS: unknown[] = [
@@ -15,6 +15,7 @@ const NOT_UUIDS: unknown[] = [
 describe.each([
   ['parseInstitutionId', parseInstitutionId, /institution id/],
   ['parseAccountId', parseAccountId, /account id/],
+  ['parseSessionId', parseSessionId, /session id/],
 ] as const)('%s', (_name, parse, message) => {
   it('accepts a UUID', () => {
     expect(parse(VALID_UUID)).toBe(VALID_UUID);

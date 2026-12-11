@@ -1,6 +1,6 @@
 import { Server } from 'node:http';
 import { inspect } from 'node:util';
-import type { INestApplication, LoggerService, LogLevel, Type } from '@nestjs/common';
+import type { Abstract, INestApplication, LoggerService, LogLevel, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule, configureApp } from '../../src/app.module';
 import { loadConfig, type AppConfig } from '../../src/config/config';
@@ -75,10 +75,23 @@ export function testConfig(db: Pick<TestDb, 'url' | 'adminUrl'>): AppConfig {
   });
 }
 
+/** One provider of the app replaced by a test value, for example the clock. */
+export interface ProviderOverride {
+  readonly provide: Abstract<unknown>;
+  readonly useValue: unknown;
+}
+
+/** Replaces the provider registered under the given class with a value of the same type. */
+export function overrideProvider<T>(provide: Abstract<T>, useValue: T): ProviderOverride {
+  return { provide, useValue };
+}
+
 export interface TestAppOptions {
   readonly config: AppConfig;
   /** Controllers that exist only for a test, mounted beside the real ones. */
   readonly controllers?: Type<unknown>[];
+  /** Providers replaced for this app only. Everything else is built as main.ts builds it. */
+  readonly overrides?: readonly ProviderOverride[];
 }
 
 export interface TestApp {
@@ -95,12 +108,14 @@ function isHttpServer(value: unknown): value is Server {
 /** Builds the API the way main.ts does and starts it on a free local port. */
 export async function startTestApp(options: TestAppOptions): Promise<TestApp> {
   const logger = new CollectingLogger();
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule.forRoot(options.config)],
     controllers: options.controllers ?? [],
-  })
-    .setLogger(logger)
-    .compile();
+  });
+  for (const { provide, useValue } of options.overrides ?? []) {
+    builder = builder.overrideProvider(provide).useValue(useValue);
+  }
+  const moduleRef = await builder.setLogger(logger).compile();
   const app: INestApplication = moduleRef.createNestApplication(ApiHttpAdapter.create());
   app.useLogger(logger);
   configureApp(app);

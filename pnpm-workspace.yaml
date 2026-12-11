@@ -5,6 +5,8 @@ allowBuilds:
   esbuild: true
   '@scarf/scarf': false
   '@swc/core': false
+  # Ships prebuilt binaries for every platform we run on; its install script would only compile from source.
+  argon2: false
   cpu-features: false
   protobufjs: false
   ssh2: false

@@ -1,16 +1,16 @@
 import type { IncomingMessage } from 'node:http';
+import { accountActor, ANONYMOUS_ACTOR } from '../actor';
 import type { RequestContext } from '../db/types';
+import type { AccountId } from '../ids';
 import type { Institution } from './institution';
-
-/** The actor recorded for work done on a request before anyone has signed in. */
-export const ANONYMOUS_ACTOR = 'anonymous';
 
 interface ResolvedRequest {
   readonly institution: Institution;
   readonly context: RequestContext;
 }
 
-// Keyed by the request object itself, so nothing is added to the request. Entries are set by attachInstitution only.
+// Keyed by the request object itself, so nothing is added to the request. Entries are set by attachInstitution
+// and attachAccount only.
 const resolvedRequests = new WeakMap<IncomingMessage, ResolvedRequest>();
 
 function resolved(req: IncomingMessage): ResolvedRequest {
@@ -27,6 +27,18 @@ export function attachInstitution(req: IncomingMessage, institution: Institution
   resolvedRequests.set(req, {
     institution,
     context: { institutionId: institution.id, accountId: null, actor: ANONYMOUS_ACTOR },
+  });
+}
+
+/**
+ * Runs the rest of the request as the signed-in account: its database work is recorded under account:<id>.
+ * Called by the sign-in guard only, once it has checked the session. Throws if no institution was resolved.
+ */
+export function attachAccount(req: IncomingMessage, accountId: AccountId): void {
+  const { institution } = resolved(req);
+  resolvedRequests.set(req, {
+    institution,
+    context: { institutionId: institution.id, accountId, actor: accountActor(accountId) },
   });
 }
 

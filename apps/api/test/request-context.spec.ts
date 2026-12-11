@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { parseInstitutionId } from '../src/platform/ids';
+import { parseAccountId, parseInstitutionId } from '../src/platform/ids';
 import type { Institution } from '../src/platform/tenancy/institution';
 import {
+  attachAccount,
   attachInstitution,
   getContext,
   getInstitution,
@@ -52,5 +53,25 @@ describe('request context', () => {
     const req = newRequest();
     expect(() => getInstitution(req)).toThrow(/no institution/i);
     expect(() => getContext(req)).toThrow(/no institution/i);
+  });
+
+  it('runs the rest of a signed-in request as the account', () => {
+    const req = newRequest();
+    const institution = buildTestInstitution();
+    const accountId = parseAccountId(randomUUID());
+    attachInstitution(req, institution);
+    attachAccount(req, accountId);
+    expect(getInstitution(req)).toBe(institution);
+    expect(getContext(req)).toEqual({
+      institutionId: institution.id,
+      accountId,
+      actor: `account:${accountId}`,
+    });
+  });
+
+  it('refuses to sign in a request whose institution was never resolved', () => {
+    expect(() => {
+      attachAccount(newRequest(), parseAccountId(randomUUID()));
+    }).toThrow(/no institution/i);
   });
 });

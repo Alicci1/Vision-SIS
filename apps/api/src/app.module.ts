@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import type { AppConfig } from './config/config';
+import { AuthModule } from './platform/auth/auth.module';
+import { ClockModule } from './platform/clock/clock.module';
 import { DbModule } from './platform/db/db.module';
 import { ErrorFilter } from './platform/http/error.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
@@ -15,6 +17,9 @@ import { TenancyModule } from './platform/tenancy/tenancy.module';
 /** Every route is served under this prefix. */
 export const API_PREFIX = 'api/v1';
 const API_ROOT = `/${API_PREFIX}`;
+const CACHE_CONTROL = 'Cache-Control';
+// Responses carry personal data: no browser or shared cache may keep a copy.
+const NO_STORE = 'no-store';
 
 /** The whole API for one configuration. main.ts builds it from the environment, tests from loadConfig. */
 @Module({})
@@ -25,7 +30,9 @@ export class AppModule {
       module: AppModule,
       imports: [
         DbModule.forRoot({ url: config.DATABASE_URL }),
+        ClockModule,
         TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
+        AuthModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ErrorFilter },
@@ -52,8 +59,18 @@ function rejectOutsideApi(
   next(new NotFoundException());
 }
 
+/**
+ * Marks every response as not to be stored, errors included. Set before anything else runs, so a response that any
+ * later step ends early, such as a refused body, carries it too.
+ */
+function noStore(_req: IncomingMessage, res: ServerResponse, next: () => void): void {
+  res.setHeader(CACHE_CONTROL, NO_STORE);
+  next();
+}
+
 /** Application settings that live outside the module tree. main.ts and the tests both apply them, before init. */
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX);
+  app.use(noStore);
   app.use(rejectOutsideApi);
 }

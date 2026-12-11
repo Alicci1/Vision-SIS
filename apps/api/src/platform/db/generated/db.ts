@@ -5,6 +5,14 @@
 
 import type { ColumnType } from "kysely";
 
+export type ArrayType<T> = ArrayTypeImpl<T> extends (infer U)[]
+  ? U[]
+  : ArrayTypeImpl<T>;
+
+export type ArrayTypeImpl<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S[], I[], U[]>
+  : T[];
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -38,6 +46,16 @@ export interface AuditChangeLog {
   table_name: string;
 }
 
+export interface PlatformAccount {
+  created_at: Generated<Timestamp>;
+  email: string;
+  id: Generated<string>;
+  is_operator: Generated<boolean>;
+  mfa_secret_enc: string | null;
+  password_hash: string | null;
+  status: Generated<string>;
+}
+
 export interface PlatformCampus {
   archived_at: Timestamp | null;
   custom_values: Generated<Json>;
@@ -60,14 +78,43 @@ export interface PlatformInstitution {
   time_zone: string;
 }
 
+export interface PlatformMembership {
+  account_id: string;
+  id: Generated<string>;
+  institution_id: string;
+  status: Generated<string>;
+}
+
 export interface PlatformSchemaMigration {
   applied_at: Generated<Timestamp>;
   name: string;
 }
 
+export interface PlatformSession {
+  account_id: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  institution_id: string;
+  mfa_verified_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  token_hash: Buffer;
+}
+
+export interface PlatformSignInThrottle {
+  email_hash: Buffer;
+  id: Generated<string>;
+  locked_until: Timestamp | null;
+  recent_failures: Generated<ArrayType<Timestamp>>;
+}
+
 export interface DB {
   "audit.change_log": AuditChangeLog;
+  "platform.account": PlatformAccount;
   "platform.campus": PlatformCampus;
   "platform.institution": PlatformInstitution;
+  "platform.membership": PlatformMembership;
   "platform.schema_migration": PlatformSchemaMigration;
+  "platform.session": PlatformSession;
+  "platform.sign_in_throttle": PlatformSignInThrottle;
 }
