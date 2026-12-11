@@ -183,7 +183,7 @@ it.each(await tenantTables())('%s has forced row security and the audit trigger'
 - Produces: `getInstitution(req): Institution` and `getContext(req): RequestContext` for controllers. Before sign-in the actor is `anonymous`.
 - Produces: `GET /api/v1/branding` (public) returning `{ name, logoUrl, primaryColor, locale }` from `institution.branding`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('resolves by subdomain', async () => { await api.get('/api/v1/branding').set('Host', 'cci.test.local').expect(200).expect(r => expect(r.body.name).toBe('CCI')); });
@@ -192,10 +192,10 @@ it.each(['nope.test.local', 'test.local', 'cci.test.local.evil.com', ''])('retur
 it('returns 404 for a suspended institution', async () => { await suspend('cci'); await api.get('/api/v1/branding').set('Host', 'cci.test.local').expect(404); });
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Add migration `0004_institution_domain.sql` and implement resolver and middleware.** Match the host exactly; never use a default institution.
-- [ ] **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: resolve institution from request host`
+- [x] **Step 2: Run.** Expected: FAIL.
+- [x] **Step 3: Add migration `0004_institution_domain.sql` and implement resolver and middleware.** Match the host exactly; never use a default institution.
+- [x] **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: resolve institution from request host`
 
 ### Task 5: Accounts, memberships and local sign-in
 

@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 3: Audit capture and the table rules meta-test (commit `eb415bd`)
-- **Next task:** Phase 0, Task 4: Resolving the institution for a request
+- **Last finished task:** Phase 0, Task 4: Resolving the institution for a request (commit `7cdf657`)
+- **Next task:** Phase 0, Task 5: Accounts, memberships and local sign-in
 
 ## Phases
 
@@ -17,7 +17,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (3 of 16 tasks done) | |
+| 0 | Foundation | building (4 of 16 tasks done) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -37,7 +37,7 @@ From the build order in section 10 of the architecture design.
 
 | # | Question | Blocks |
 | --- | --- | --- |
-| 1 | The design (section 6.4) says every insert, update and archive on every table is audited. The Phase 0 plan audits only institution-owned tables, because its audit log requires an institution. Global tables are then not audited: sign-in accounts (email, password and multi-factor changes), institutions (name, status, branding), and later operator data. Should global tables also be audited, in a separate operator-only audit log readable by operator staff and never by schools? Recommended: yes, added in Task 5 when accounts arrive. | Nothing yet. Task 3 builds tenant audit as planned; the answer decides whether Task 5 adds a global audit log. |
+| 1 | The design (section 6.4) says every insert, update and archive on every table is audited. The Phase 0 plan audits only institution-owned tables, because its audit log requires an institution. Global tables are then not audited: sign-in accounts (email, password and multi-factor changes), institutions (name, status, branding), and later operator data. Should global tables also be audited, in a separate operator-only audit log readable by operator staff and never by schools? Recommended: yes, added in Task 5 when accounts arrive. | Nothing yet. Task 5 builds accounts as planned. If the answer is yes, the global audit log is added on top later without changing Task 5's tables. |
 
 Known open decisions, not yet blocking (build around them, stop when reached):
 
@@ -80,9 +80,19 @@ Task 3:
 - The table-rules test finds every table with an `institution_id` column on its own and fails if it finds none. Beyond the plan's four checks, it also requires the isolation policy to be the only permissive policy, and that the app cannot truncate or create triggers. The only exception is the plan's: the audit log has no audit trigger. (`eb415bd`)
 - `0001_roles.sql` was edited after it was first committed, to let the migrator role create schemas. No real database existed yet. From the first real deployment on, applied migrations are never edited. (`eb415bd`)
 
+Task 4:
+
+- A school's custom domain is the unique `custom_domain` column on `platform.institution` (migration `0004_institution_custom_domain.sql`), as decided after Task 3. (`7cdf657`)
+- The school is found from the `Host` header only, and only when there is exactly one: port removed, lowercased, a trailing dot refused, forwarded-host headers never read. An exact `<slug>.<base domain>` or an exact custom domain of an active school matches; anything else is 404 `{ error, message }`. Addresses under the base domain match by slug only, so a custom domain can never take over another school's address. (`7cdf657`)
+- Request and response classes use class-validator and class-transformer, not nestjs-zod, because nestjs-zod does not support NestJS 12 yet. Unknown properties are refused with 400. Response classes are built from their fields; a request class's constructor only assigns its parameters. This binds every later route. (`7cdf657`)
+- Request bodies must be JSON; any other body type gets 415 in the standard error shape. This protects the sign-in cookie (Task 5) from cross-site form posts. File uploads (Task 13) will need a reviewed exception for their route. (`7cdf657`)
+- The API creates its own HTTP server so that a request with no Host header gets the standard 404. It does not use NestJS's built-in HTTPS or close-on-shutdown options; HTTPS is expected to end at the proxy in front of the API. (`7cdf657`)
+- SWC compiles the API and the tests, because NestJS needs decorator metadata. `PORT` joins the config (default 3000). An unexpected error, a database error included, returns 500 with no detail; the log gets the method, the path without its query string, and the stack, never the body. (`7cdf657`)
+
 ## Not verified
 
 - The CI workflow (`.github/workflows/ci.yml`) has not been seen running on GitHub yet; all checks pass locally.
+- The API build (`pnpm --filter @visionsis/api build`) and a boot of the built API were checked by hand in Task 4; CI does not build it yet.
 
 ## Known gaps
 
@@ -110,3 +120,15 @@ Deferred small findings from Task 3 review:
 - Actors should get a strict format (`account:<id>`, `operator:<id>`, `system:<name>`, `anonymous`) when Task 5 defines them; today some unusual Unicode spaces would pass the "not blank" check.
 - The table-rules test does not look at materialized views.
 - Audit row IDs are checked as UUIDs but are not a branded type.
+
+Deferred small findings from Task 4 review:
+
+- An error's stack, which is logged, includes the error message; some database messages quote the rejected value, which could be personal data. Decide in the phase review.
+- The no-Host 404, JSON-only bodies and the removed `X-Powered-By` header depend on `main.ts` passing the API's HTTP adapter; no test starts `main.ts` itself. One shared app factory would close that.
+- A request whose path cannot be decoded, or whose body is malformed or too large, is answered (400, 413) before the school is checked. Known and unknown addresses get the same answer, so nothing leaks.
+- A bodiless POST sent with chunked encoding and no content type gets 415. Browsers send an empty POST with a zero length, so this matters only for streaming clients.
+- Body keys `__proto__` and `constructor` are dropped silently instead of refused.
+- Nothing checks that a route returns its declared response class.
+- A deliberate 503 error would be answered as a generic 500.
+- Small duplication: the port range (config and host parsing) and the query-stripping line (app and error filter).
+- Tests and the build read SWC settings from different files.
