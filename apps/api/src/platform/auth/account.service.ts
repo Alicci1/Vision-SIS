@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type RawBuilder, type UpdateObject } from 'kysely';
+import { sql, type RawBuilder } from 'kysely';
+import { z } from 'zod';
 import type { Actor } from '../actor';
-import type { DB } from '../db/generated/db';
 import { SystemDb } from '../db/system-db';
 import { parseAccountId, type AccountId } from '../ids';
 import type { EmailKey } from './email-key';
@@ -13,17 +13,10 @@ export const ACCOUNT_STATUSES = ['active', 'disabled'] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 const ACTIVE: AccountStatus = 'active';
-const DISABLED: AccountStatus = 'disabled';
 
-type AccountChanges = UpdateObject<DB, 'platform.account'>;
-
-/**
- * The account's session counter plus one, computed by the database in the same statement as the change. Typed as the
- * driver gives a bigint back: a decimal string.
- */
-function nextEpoch(): RawBuilder<string> {
-  return sql<string>`${sql.ref('session_epoch')} + 1`;
-}
+// The SQLSTATE no_data_found, which the app_api account functions raise for an account that does not exist.
+const NO_DATA_FOUND = 'P0002';
+const noDataFoundSchema = z.object({ code: z.literal(NO_DATA_FOUND) });
 
 /**
  * What a password sign-in checks, read together: the account, its stored password hash, and its session counter at
@@ -43,8 +36,9 @@ export interface AccountSummary {
 
 /**
  * Global sign-in accounts. They hold credentials only and sit outside row security, so they go through SystemDb.
- * Every change is recorded in the global audit log under the actor the caller names, with the password hash recorded
- * only as changed.
+ * Every change is one call to a database function in the app_api schema, because the app role may not write the
+ * session counter or the password hash itself. Each is recorded in the global audit log under the actor the caller
+ * names, with the password hash recorded only as changed.
  */
 @Injectable()
 export class AccountService {
@@ -102,7 +96,7 @@ export class AccountService {
    * password still signs it in again. Throws when the account does not exist.
    */
   async endAllSessions(actor: Actor, accountId: AccountId): Promise<void> {
-    await this.update(actor, accountId, { session_epoch: nextEpoch() });
+    await this.change(actor, sql`select app_api.end_account_sessions(${accountId})`);
   }
 
   /**
@@ -111,36 +105,34 @@ export class AccountService {
    */
   async changePassword(actor: Actor, accountId: AccountId, newPassword: string): Promise<void> {
     const passwordHash = await this.hasher.hash(newPassword);
-    await this.update(actor, accountId, {
-      password_hash: passwordHash,
-      session_epoch: nextEpoch(),
-    });
+    await this.change(
+      actor,
+      sql`select app_api.change_account_password(${accountId}, ${passwordHash})`,
+    );
   }
 
   /**
-   * Sets the account's status. Disabling it also ends its sessions, so enabling it again does not bring them back.
-   * Throws when the account does not exist.
+   * Sets the account's status. Disabling it also ends its sessions, in the same statement, so enabling it again does
+   * not bring them back. Throws when the account does not exist.
    */
   async setStatus(actor: Actor, accountId: AccountId, status: AccountStatus): Promise<void> {
-    await this.update(
-      actor,
-      accountId,
-      status === DISABLED ? { status, session_epoch: nextEpoch() } : { status },
-    );
+    await this.change(actor, sql`select app_api.set_account_status(${accountId}, ${status})`);
   }
 
-  private async update(actor: Actor, accountId: AccountId, changes: AccountChanges): Promise<void> {
-    const result = await this.systemDb.run(
-      (trx) =>
-        trx
-          .updateTable('platform.account')
-          .set(changes)
-          .where('id', '=', accountId)
-          .executeTakeFirstOrThrow(),
-      { actor },
-    );
-    if (result.numUpdatedRows !== 1n) {
-      throw new Error('Account not found');
+  /** Runs one app_api account function under the actor, as a write SystemDb records. */
+  private async change(actor: Actor, call: RawBuilder<unknown>): Promise<void> {
+    try {
+      await this.systemDb.run(
+        async (trx) => {
+          await call.execute(trx);
+        },
+        { actor },
+      );
+    } catch (error: unknown) {
+      if (noDataFoundSchema.safeParse(error).success) {
+        throw new Error('Account not found', { cause: error });
+      }
+      throw error;
     }
   }
 }
