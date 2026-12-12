@@ -2,6 +2,13 @@ import { Logger, type INestApplicationContext, type LoggerService } from '@nestj
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import type { AppConfig } from './config/config';
+import {
+  deleteStaleSignInThrottle,
+  SIGN_IN_THROTTLE_CLEANUP_EVERY_MS,
+} from './platform/auth/sign-in-throttle-cleanup';
+import { Schedule } from './platform/background/schedule';
+import { Clock } from './platform/clock/clock';
+import { SystemDb } from './platform/db/system-db';
 import { Dispatcher } from './platform/events/dispatcher';
 import { JobRunner } from './platform/jobs/job-runner';
 import { runWorkerLoop, type WorkerLoop } from './worker-loop';
@@ -26,7 +33,8 @@ export interface Worker {
 
 /**
  * Builds the worker over the app's modules, connected as the app role (DATABASE_URL), never as a table owner. Every
- * module that subscribes handlers or registers jobs at start-up does so here as in the API.
+ * module that subscribes handlers or registers jobs at start-up does so here as in the API. Its upkeep: clearing stale
+ * sign-in counters when it starts, then every hour by the app's clock.
  */
 export async function createWorker(
   config: AppConfig,
@@ -36,10 +44,21 @@ export async function createWorker(
   if (options.logger !== undefined) {
     app.useLogger(options.logger);
   }
+  const systemDb = app.get(SystemDb);
   const loop: WorkerLoop = {
     dispatcher: app.get(Dispatcher),
     jobRunner: app.get(JobRunner),
     logger: options.logger ?? new Logger('Worker'),
+    upkeep: {
+      schedule: new Schedule(app.get(Clock)),
+      steps: [
+        {
+          name: 'sign-in-throttle-cleanup',
+          everyMs: SIGN_IN_THROTTLE_CLEANUP_EVERY_MS,
+          run: () => deleteStaleSignInThrottle(systemDb),
+        },
+      ],
+    },
   };
   return {
     app,

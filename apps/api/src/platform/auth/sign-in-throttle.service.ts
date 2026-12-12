@@ -131,19 +131,21 @@ export class SignInThrottleService {
     return this.systemDb.run((trx) => this.clearFailures(trx, emailHashOf(emailKey), now));
   }
 
-  /** Takes the email's row for update, adding an empty one first if there is none, and gives its lock's end. */
+  /**
+   * Takes the email's row for update, adding an empty one if there is none, and gives its lock's end. One statement:
+   * the worker's cleanup may delete a stale row at any moment, and an insert-then-select could find the row gone between
+   * the two. On a conflict the update changes nothing, but takes the row's lock and returns it as stored.
+   */
   private async takeRow(trx: Tx, emailHash: Buffer): Promise<Date | null> {
-    // Waits for an attempt that is adding the row at the same moment, then leaves its row as it is.
-    await trx
+    const row = await trx
       .insertInto('platform.sign_in_throttle')
       .values({ email_hash: emailHash, recent_failures: [], locked_until: null })
-      .onConflict((conflict) => conflict.column('email_hash').doNothing())
-      .execute();
-    const row = await trx
-      .selectFrom('platform.sign_in_throttle')
-      .select('locked_until')
-      .where('email_hash', '=', emailHash)
-      .forUpdate()
+      .onConflict((conflict) =>
+        conflict
+          .column('email_hash')
+          .doUpdateSet((eb) => ({ email_hash: eb.ref('excluded.email_hash') })),
+      )
+      .returning('locked_until')
       .executeTakeFirstOrThrow();
     return row.locked_until;
   }

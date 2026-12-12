@@ -239,7 +239,7 @@ describe('app_api', () => {
     },
   );
 
-  it('holds exactly the three account functions, each run as the migrator and callable by the app role alone', async () => {
+  it('holds exactly the pinned functions, each run as the migrator and callable by the app role alone', async () => {
     const { rows } = await query(
       fx.testDb.adminUrl,
       `select p.oid::regprocedure::text as function,
@@ -265,6 +265,7 @@ describe('app_api', () => {
     });
     expect(functionsSchema.parse(rows)).toEqual([
       pinned('app_api.change_account_password(uuid,text)'),
+      pinned('app_api.delete_stale_sign_in_throttle()'),
       pinned('app_api.end_account_sessions(uuid)'),
       pinned('app_api.set_account_status(uuid,text)'),
     ]);
