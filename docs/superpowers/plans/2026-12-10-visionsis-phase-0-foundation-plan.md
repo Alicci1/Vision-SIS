@@ -470,9 +470,9 @@ it('retries a failing job three times then marks it failed', async () => { /* at
 - The storage key is `<institutionId>/<fileId>`; the user's file name is stored only as metadata. Env `FILE_STORE=local|s3` with `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`. Maximum size 25 MB, returning 413 above it.
 - `POST /api/v1/files` (needs `platform.file.write`) and `GET /api/v1/files/:id/url` (needs `platform.file.read`).
 
-- [ ] **Step 1: Write the failing tests:** upload then fetch by URL returns the same bytes; a name such as `../../etc/passwd` or one with non-Latin characters is stored and returned as metadata and never appears in the storage key; a file of another institution gives 404; 26 MB gives 413; the URL stops working after its lifetime.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: file storage`
+- [x] **Step 1: Write the failing tests:** upload then fetch by URL returns the same bytes; a name such as `../../etc/passwd` or one with non-Latin characters is stored and returned as metadata and never appears in the storage key; a file of another institution gives 404; 26 MB gives 413; the URL stops working after its lifetime.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: file storage`
 
 ### Task 14: Integration framework
 

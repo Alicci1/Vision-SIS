@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 12: Events and background jobs (commits `47fe488`, `88c97f2`)
-- **Next task:** Phase 0, Task 13: Files
+- **Last finished task:** Phase 0, Task 13: Files (commit `41eef77`)
+- **Next task:** Phase 0, Task 14: Integrations framework
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -59,6 +59,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 10, operator tier and support grants: `e8031a6`; unit 383 passed, 0 failed; int 660 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 11, custom fields: `4c24ed5`; unit 421 passed, 0 failed; int 723 passed, 0 failed; 2 review rounds (plus one change before review: sensitive values encrypted).
 - Phase 0 Task 12, events and background jobs: `47fe488` (feature), `88c97f2` (sign-in throttle cleanup; the pinned `app_api` list gains one function by decision); unit 438 passed, 0 failed; int 806 passed, 0 failed; 3 review rounds.
+- Phase 0 Task 13, files: `41eef77`; unit 516 passed, 0 failed; int 917 passed, 0 failed; 2 review rounds (plus one change before review: file names kept out of S3 links).
 
 ## Blocked tasks
 
@@ -89,7 +90,13 @@ Things an earlier task or review left for a later task. Hand each to that task's
   - Handler and job names share one registry. `event-dispatcher`, `job-runner`, `sign-in-throttle-cleanup` and `null` are reserved.
   - A handler removed or renamed in a release leaves its earlier events undispatched. Retire a handler only with a data step for its open events.
 - **Hosting phase (worker):** run `apps/api`'s `worker` script's node command as the process itself, not through `npm run` or `pnpm run`, which end it on SIGTERM with no drain. Give it a stop grace period above 270 s (a 2-minute run limit plus a 150 s statement limit).
-- **Task 13 (files):** uploads need a reviewed, route-only exception to the JSON-only body rule.
+- **Every later module that owns files:**
+  - Add the owner type to `FILE_OWNER_TYPES`, its own foreign-key column on `platform.file_object`, and the matching database checks, all in one migration.
+  - Add owner-level permission checks. Phase 0 needs only a school-wide `platform.file.write` or `platform.file.read`.
+  - Inside an event handler or job, call `FileStore.put` with a context of its own (a copy), so its rows commit on their own. Decide the lasting rule when the first job stores a file (see Known gaps, Task 13).
+- **Hosting phase (files):**
+  - The proxy in front of the API enforces the 25 MiB body limit itself and keeps its upstream connections alive. Without that, a client that asks to close the connection reads a reset, not 413, and nginx's default upstream settings would show it as 502.
+  - Use a bucket with default encryption at rest.
 - **Every later module that stores custom values (Phase 1 persons first):**
   - Store them only through the encrypting path (`CustomFields.prepare`, then `applyChange` in the write's transaction). Never store the result of `CustomFields.validate`: it returns sensitive values in plain text.
   - Add the entity to `CUSTOM_FIELD_ENTITIES` and to the database check in the same migration.
@@ -110,7 +117,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (14 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (15 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -297,6 +304,38 @@ expect(rows).toEqual([]);
   - Commit `88c97f2`.
 - **Task 12: migrations are `0015_events.sql` and `0016_sign_in_throttle_cleanup.sql`** (the plan said `0012`, which is taken). Commits `47fe488`, `88c97f2`.
 
+- **Task 13: a file's owner is a foreign key.**
+  - The plan's `owner_type` and `owner_id` stay, and each owner type also gets its own foreign-key column, with database checks that exactly the matching column is set and equals `owner_id`. Phase 0 owner types are `institution` and `campus`.
+  - An upload to an owner that does not exist or is archived answers 404.
+  - Alternative: the plan's link with no foreign key, which breaks "links are foreign keys".
+  - Commit `41eef77`.
+- **Task 13: uploads send the raw bytes, and only the upload route accepts a body that is not JSON.**
+  - `POST /api/v1/files` takes `application/octet-stream` only, with the name, content type and owner in custom request headers.
+  - The custom headers and that content type force a browser preflight that the API never answers, so a page on another address, including a sibling school's, cannot upload with someone's cookie.
+  - Every other route still answers 415 to anything but JSON.
+  - Alternatives:
+    - `multipart/form-data`, which another page can send without a preflight;
+    - a presigned upload straight to storage, which skips the server's size and hash checks.
+  - Commit `41eef77`.
+- **Task 13: the size limit is 25 MiB (26,214,400 bytes).** A larger declared length gets 413 before anything is written, and a chunked body gets 413 at the first byte past the limit. Nothing is held in memory. Commit `41eef77`.
+- **Task 13: no database connection is held while bytes arrive.**
+  - The row is written `pending` first, then the bytes are streamed under `<institutionId>/<fileId>` while the size and SHA-256 are computed. Only then is the row marked `stored`.
+  - A failed or aborted upload is marked `failed` and is never downloadable.
+  - Commit `41eef77`.
+- **Task 13: file names are metadata only.**
+  - A name is normalised to NFC, is 1 to 255 characters, and follows the custom-field text rules. It never appears in a storage key, a path, a log or a download link.
+  - The content type must be a plain `type/subtype`.
+  - Commit `41eef77`.
+- **Task 13: download links.**
+  - A link lasts 300 s by default and 3,600 s at most.
+  - The local store gives a link on the school's own address, signed with HMAC under a key derived from the master key (`visionsis/v1/file-download-url`). It answers 404 for any bad, expired or foreign link.
+  - The S3 store gives a presigned link that carries no name. Each object stores its own attachment disposition, content type and `private, no-store`.
+  - Downloads always come as attachments, with `nosniff` and a sandbox content policy, so an uploaded web page can never run on a school's address.
+  - Commit `41eef77`.
+- **Task 13: file bytes are not encrypted with the school's key.** They rely on the storage's own encryption at rest. Alternative: encrypt each file with the school's key, which would rule out presigned downloads. Commit `41eef77`.
+- **Task 13: operators under a support grant may upload files and get download links,** audited as `operator:<id>`. Commit `41eef77`.
+- **Task 13: the migration is `0017_files.sql`** (the plan said `0013`, which is taken). Commit `41eef77`.
+
 ## Waiting on Ali
 
 Nothing. Under operating rule 2, decisions go to "Decided for Ali, to confirm" instead.
@@ -407,6 +446,8 @@ Task 5A:
 - Single sign-on was tested only against a local mock provider written from the OpenID Connect specifications: not verified against the live vendor (Microsoft Entra ID, Google).
 - The pool wait limit's test uses a 200 ms limit with a 2 s margin; it passed 20 of 20 runs under load here, but a very slow CI machine is where it would fail first.
 - The worker's stop on SIGTERM (finish the work in hand, start nothing new, exit 0) was checked with `docker kill --signal SIGTERM` on a Linux container, not under a real orchestrator. On Windows, SIGTERM ends the process at once, with no drain.
+- The S3 file store was tested only against SeaweedFS (`chrislusf/seaweedfs:4.57`) in a container: not verified against the live vendor (AWS S3). It is also not checked whether AWS CloudTrail data events record the upload's `Content-Disposition` header, which holds the file name.
+- The local file store's modes (`0o700` directories, `0o600` files) are not observable on Windows, and no test checks them.
 
 ## Known gaps
 
@@ -568,3 +609,21 @@ Deferred findings from Task 12 review:
 - **During a release roll-back**, an old worker keeps a list of the events it reported as missing a handler. The list only grows, and it is sent with each school's query on each tick.
 - **`pnpm api` deletes and rebuilds `dist` when it starts,** so running it while a server runs from `dist` rebuilds under that server.
 - **A handler that runs about 2 minutes and then starts a long statement** can hold its transaction for about 270 s, still under the 5-minute job claim.
+
+Deferred findings from Task 13 review:
+
+- **Not built yet:**
+  - virus and malware scanning;
+  - encryption of file bytes with the school's key;
+  - a route to list files, and one to archive them;
+  - quotas per school.
+- **No cleanup of failed uploads.** `pending` and `failed` rows and any objects they left wait for a cleanup job.
+- **An oversized upload from a client that asks to close the connection** ends in a reset, not 413. After an early 413 the server reads and drops the rest of the body until Node's 300 s request timeout. The hosting rule (a proxy body limit) covers both.
+- **`FileStore.put` called inside a handler's own transaction** holds a connection while bytes stream. If the handler then fails, the object is left with no row.
+- **A stored file whose bytes are missing from the local store** answers 500, logging ids only.
+- **A few malformed download links** (a doubled or overlong parameter, an id that is not a UUID) answer 400 instead of 404. Nothing secret depends on that answer.
+- **The upload's owner check compares ids as text,** so a context holding an upper-case institution id would refuse an owned upload. No caller builds one; this is the same gap as Task 2's upper-case ids.
+- **Test gaps:**
+  - the data listener in the drain has no test of its own;
+  - a failing drain test waits out its 120 s timeout instead of failing at once;
+  - a directory that already exists keeps its old mode.
