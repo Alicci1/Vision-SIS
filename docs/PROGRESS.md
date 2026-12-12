@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 10: Operator tier and support grants (commit `e8031a6`)
-- **Next task:** Phase 0, Task 11: Custom fields
+- **Last finished task:** Phase 0, Task 11: Custom fields (commit `4c24ed5`)
+- **Next task:** Phase 0, Task 12: Events and background jobs
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -57,6 +57,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 8, single sign-on per institution: `055ec46`; unit 272 passed, 0 failed; int 481 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 9, permissions, roles and scope: `a9c9c7e` (feature), `e82b0e4` (test titles and comments reworded by decision); unit 288 passed, 0 failed; int 570 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 10, operator tier and support grants: `e8031a6`; unit 383 passed, 0 failed; int 660 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 11, custom fields: `4c24ed5`; unit 421 passed, 0 failed; int 723 passed, 0 failed; 2 review rounds (plus one change before review: sensitive values encrypted).
 
 ## Blocked tasks
 
@@ -85,6 +86,10 @@ Things an earlier task or review left for a later task. Hand each to that task's
   - A cleanup job for `platform.sign_in_throttle`.
   - Consider the per-address sign-in limit with it.
 - **Task 13 (files):** uploads need a reviewed, route-only exception to the JSON-only body rule.
+- **Every later module that stores custom values (Phase 1 persons first):**
+  - Store them only through the encrypting path (`CustomFields.prepare`, then `applyChange` in the write's transaction). Never store the result of `CustomFields.validate`: it returns sensitive values in plain text.
+  - Add the entity to `CUSTOM_FIELD_ENTITIES` and to the database check in the same migration.
+  - Before the first table with many rows that filters on custom values, decide how such a filter uses an index under row security (see Known gaps, Task 11).
 - **Task 14 (integrations):** declare `credentials_enc` secret on `platform.integration_connection`.
 - **Task 16 (web shell and CI):**
   - The `__Host-vsid` cookie needs HTTPS in browser tests.
@@ -101,7 +106,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (12 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (13 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -226,6 +231,29 @@ expect(rows).toEqual([]);
 - **Task 10: schools are created from the command line by operators** (`pnpm api operator:create-institution`), running as the database owner so the web app gains no power over global tables. New schools start with locale `en-US` and currency `USD` (the command has no flags for them). An administrator email that already has an account reuses it; if that account has a password, no setup link is printed. An operator account cannot be made a school's administrator. Commit `e8031a6`.
 - **Task 10: password-setup links are single-use, last 24 hours, and stop working once the account has a password.** Issuing a new link (`pnpm api operator:issue-password-link`) ends the older ones. Commit `e8031a6`.
 - **Task 10: a person's second factor is reset by an operator command** (`pnpm api operator:reset-mfa`), which also ends all their sessions. Operators read the global audit log with `pnpm api operator:global-audit`. There is no command yet to create operator accounts. Commit `e8031a6`.
+
+- **Task 11: sensitive custom fields are write-only for now.**
+  - No response ever returns their values.
+  - Each value is encrypted with the school's key, so the field and the audit log hold only ciphertext. The plain text is padded to a multiple of 32 bytes first, so the length does not reveal a yes/no or choice answer.
+  - Whether a field is sensitive cannot change after it is created, so stored values never switch between plain text and ciphertext.
+  - Alternatives: return sensitive values to holders of a sensitive-read permission, with every view logged (a later phase); or let `sensitive` change, which would mix plain and encrypted values.
+  - Commit `4c24ed5`.
+- **Task 11: a field's key and type never change, and a key is never reused, even after the field is archived.** This way a stored value never changes meaning. Keys that name built-in JavaScript properties (`constructor`, `toString`, `__proto__` and ten more) are refused, because the request pipeline cannot carry them. Alternative: allow an archived key to be reused, which would mean clearing its stored values. Commit `4c24ed5`.
+- **Task 11: updating custom values merges.**
+  - A key left out keeps its value, and `null` clears it. The merged set is checked as a whole.
+  - Values of archived fields are kept and still shown, except sensitive ones.
+  - An update that changes nothing writes nothing and leaves no audit entry.
+  - Alternative: each update replaces the whole set.
+  - Commit `4c24ed5`.
+- **Task 11: value rules.**
+  - Text and long text are normalised to Unicode NFC and refuse control and invisible format characters. Long text allows line breaks and tabs, and turns Windows line endings into `\n`.
+  - Numbers are standard double-precision numbers, documented as not for money or identifiers.
+  - Dates must be real calendar dates.
+  - A filter on a choice field with a value that is not an option answers 400 `not_an_option`, not an empty list.
+  - Alternative: allow Windows line endings and invisible characters as sent.
+  - Commit `4c24ed5`.
+- **Task 11: operators under a support grant may create and change campuses and custom fields.** These are on their Task 10 list, and the audit log records them as `operator:<id>`. Commit `4c24ed5`.
+- **Task 11: every route refuses a JSON body nested deeper than 32 levels,** with 400. Before this, a body about 2,000 levels deep crashed any route with a 500, including sign-in. Alternative: a higher limit. Commit `4c24ed5`.
 
 ## Waiting on Ali
 
@@ -462,3 +490,21 @@ Deferred small findings from Task 10 review:
 - Issuing a link and using one lock rows in opposite orders, which can end the command with "deadlock detected" (nothing half-done). A password change committing while a link is in use is not seen by the link's check.
 - The new school's key is audited as `system:crypto`, not `system:create-institution`. The grant list has no paging. The app role can still update any row of the global `platform.institution` table; revoke it in the hardening pass if nothing needs it.
 - Test gaps: the `operator:<id>` actor on school tables is not pinned through a request; the link-use rule "no password yet" lost its pin in the last change; no test applies migration 0013 over existing sessions; `operator-cli.int.spec.ts` is 307 lines; one unit test imports a deep NestJS path.
+
+Deferred small findings from Task 11 review:
+
+- **The custom-values index is not used by the app.** Under row security, PostgreSQL cannot use the GIN index on `custom_values`, because `jsonb_contains` is not marked leakproof. A campus filter therefore reads all of the school's campuses. That is fine at a handful of campuses. It must be decided before the first table with many rows that filters on custom values (Phase 1 persons). The options:
+  - a database function, owned by a role that bypasses row security, that applies the school test itself;
+  - marking `jsonb_contains` leakproof in a migration. It works, but it changes a system function and is not carried by dump and restore.
+  The index test proves index use only as the table owner, and says so.
+- **Text values refuse U+200C and U+200D** (zero-width non-joiner and joiner). Persian and Indic text and emoji sequences need them. Hardening: allow them between letters.
+- `CustomFields.validate` returns sensitive values in plain text (see "Carry into upcoming tasks").
+- The code-level school filter in three queries cannot be told apart from row security by any test. Row security alone keeps schools apart; the design asks for both.
+- The app role can un-archive a field or a campus with raw SQL (same as Task 9).
+- The custom-value filter's length limit (20,000) cannot be reached: Node answers 431 first. Harmless.
+- An option sent with an extra key named `constructor` is accepted, and the key is dropped.
+- Reading custom values from the raw body relies on the order of a protected step inside NestJS's validation pipe. A unit test runs the real pipe, so an upgrade that changes the order fails that test.
+- Small items:
+  - a stale header comment in `custom-fields-database.int.spec.ts`;
+  - the `customValue` description does not say that a value that is not an option answers 400;
+  - two tests hold invisible characters as literal text instead of escapes.

@@ -421,9 +421,9 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: any table with custom fields has `custom_values jsonb not null default '{}'` with a GIN index. First consumer: campus CRUD at `/api/v1/campuses` (guarded by `platform.campus.manage`) accepts `customValues`.
 - Definition CRUD at `/api/v1/custom-fields` guarded by `platform.custom_field.manage`. Archiving a definition keeps stored values.
 
-- [ ] **Step 1: Write the failing tests:** each data type accepts a valid value and rejects an invalid one with `wrong_type`; a missing required field gives `required`; an undefined key gives `unknown_field`; a `choice` outside its options gives `not_an_option`; a campus saves and returns `customValues`; filtering campuses by a custom value returns the match.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: typed custom fields`
+- [x] **Step 1: Write the failing tests:** each data type accepts a valid value and rejects an invalid one with `wrong_type`; a missing required field gives `required`; an undefined key gives `unknown_field`; a `choice` outside its options gives `not_an_option`; a campus saves and returns `customValues`; filtering campuses by a custom value returns the match.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: typed custom fields`
 
 ### Task 12: Events and background jobs
 
