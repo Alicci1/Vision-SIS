@@ -8,14 +8,17 @@ import {
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import type { AppConfig } from './config/config';
 import { RolesModule } from './platform/access/roles.module';
+import { WorkNamesModule } from './platform/background/work-names.module';
 import { AuthModule } from './platform/auth/auth.module';
 import { OidcSettings, OidcSettingsModule } from './platform/auth/oidc-settings';
 import { ClockModule } from './platform/clock/clock.module';
 import { CryptoModule } from './platform/crypto/crypto.module';
 import { CustomFieldsModule } from './platform/custom-fields/custom-fields.module';
 import { DbModule } from './platform/db/db.module';
+import { EventsModule } from './platform/events/events.module';
 import { ErrorFilter } from './platform/http/error.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
+import { JobsModule } from './platform/jobs/jobs.module';
 import { OperatorModule } from './platform/operator/operator.module';
 import { CampusModule } from './platform/tenancy/campus.module';
 import { TenancyModule } from './platform/tenancy/tenancy.module';
@@ -38,6 +41,9 @@ export class AppModule {
         DbModule.forRoot({ url: config.DATABASE_URL }),
         ClockModule,
         CryptoModule.forRoot({ masterKey: config.VISIONSIS_MASTER_KEY }),
+        WorkNamesModule,
+        EventsModule,
+        JobsModule,
         TenancyModule.forRoot({ baseDomain: config.BASE_DOMAIN }),
         OidcSettingsModule.forRoot(new OidcSettings(config.OIDC_ALLOW_INSECURE_ISSUER)),
         AuthModule,

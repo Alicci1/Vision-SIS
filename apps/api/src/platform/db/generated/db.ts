@@ -96,6 +96,14 @@ export interface PlatformCustomFieldDefinition {
   sensitive: Generated<boolean>;
 }
 
+export interface PlatformEventDelivery {
+  delivered_at: Timestamp;
+  event_id: string;
+  handler_name: string;
+  id: Generated<string>;
+  institution_id: string;
+}
+
 export interface PlatformInstitution {
   branding: Generated<Json>;
   created_at: Generated<Timestamp>;
@@ -117,6 +125,21 @@ export interface PlatformInstitutionKey {
   wrapped_key: Buffer;
 }
 
+export interface PlatformJob {
+  attempts: Generated<number>;
+  created_at: Timestamp;
+  data: Json;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  institution_id: string;
+  last_error_code: string | null;
+  locked_until: Timestamp | null;
+  max_attempts: Generated<number>;
+  name: string;
+  run_at: Timestamp;
+  status: Generated<string>;
+}
+
 export interface PlatformMembership {
   account_id: string;
   id: Generated<string>;
@@ -133,6 +156,19 @@ export interface PlatformOidcProvider {
   id: Generated<string>;
   institution_id: string;
   issuer: string;
+}
+
+export interface PlatformOutboxEvent {
+  attempts: Generated<number>;
+  dispatched_at: Timestamp | null;
+  handlers: string[];
+  id: Generated<string>;
+  institution_id: Generated<string>;
+  last_error_code: string | null;
+  next_attempt_at: Timestamp;
+  occurred_at: Timestamp;
+  payload: Json;
+  type: string;
 }
 
 export interface PlatformPasswordSetup {
@@ -216,10 +252,13 @@ export interface DB {
   "platform.account": PlatformAccount;
   "platform.campus": PlatformCampus;
   "platform.custom_field_definition": PlatformCustomFieldDefinition;
+  "platform.event_delivery": PlatformEventDelivery;
   "platform.institution": PlatformInstitution;
   "platform.institution_key": PlatformInstitutionKey;
+  "platform.job": PlatformJob;
   "platform.membership": PlatformMembership;
   "platform.oidc_provider": PlatformOidcProvider;
+  "platform.outbox_event": PlatformOutboxEvent;
   "platform.password_setup": PlatformPasswordSetup;
   "platform.role": PlatformRole;
   "platform.role_assignment": PlatformRoleAssignment;

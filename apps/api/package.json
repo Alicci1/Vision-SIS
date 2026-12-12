@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "swc src -d dist --strip-leading-paths --delete-dir-on-start",
-    "start": "node --enable-source-maps --env-file-if-exists=../../.env dist/main.js"
+    "start": "node --enable-source-maps --env-file-if-exists=../../.env dist/main.js",
+    "worker": "node --enable-source-maps --env-file-if-exists=../../.env dist/cli/main.js worker"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
