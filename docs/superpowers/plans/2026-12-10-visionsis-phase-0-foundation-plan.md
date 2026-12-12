@@ -437,7 +437,7 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: `Jobs.register(name: string, fn: (ctx: RequestContext, data: unknown) => Promise<void>): void` and `Jobs.enqueue(ctx: RequestContext, name: string, data: object, opts?: { runAt?: Date }): Promise<string>`, backed by pg-boss in schema `jobs`.
 - Handlers and jobs run inside `TenantDb.run` with actor `system:<handlerName>` or `system:<jobName>`. `pnpm api worker` starts the dispatcher and job workers.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('publishes only if the change commits', async () => { /* rollback → no outbox row; commit → one row */ });
@@ -455,8 +455,8 @@ it('audits a job change with a system actor', async () => {
 it('retries a failing job three times then marks it failed', async () => { /* attempts === 3 */ });
 ```
 
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: transactional events and background jobs`
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: transactional events and background jobs`
 
 ### Task 13: Files
 

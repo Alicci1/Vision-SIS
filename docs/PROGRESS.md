@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 11: Custom fields (commit `4c24ed5`)
-- **Next task:** Phase 0, Task 12: Events and background jobs
+- **Last finished task:** Phase 0, Task 12: Events and background jobs (commits `47fe488`, `88c97f2`)
+- **Next task:** Phase 0, Task 13: Files
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -58,6 +58,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 9, permissions, roles and scope: `a9c9c7e` (feature), `e82b0e4` (test titles and comments reworded by decision); unit 288 passed, 0 failed; int 570 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 10, operator tier and support grants: `e8031a6`; unit 383 passed, 0 failed; int 660 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 11, custom fields: `4c24ed5`; unit 421 passed, 0 failed; int 723 passed, 0 failed; 2 review rounds (plus one change before review: sensitive values encrypted).
+- Phase 0 Task 12, events and background jobs: `47fe488` (feature), `88c97f2` (sign-in throttle cleanup; the pinned `app_api` list gains one function by decision); unit 438 passed, 0 failed; int 806 passed, 0 failed; 3 review rounds.
 
 ## Blocked tasks
 
@@ -82,9 +83,12 @@ Things an earlier task or review left for a later task. Hand each to that task's
 - **Whoever adds read routes that operators can reach under a grant:** log those reads, and show each grant's first and last use on the grant list, so "every action under a grant is logged" covers reads as well as writes.
 - **Whoever adds campus, custom-field or file write routes:** judge each one for operators under a grant (they hold `platform.campus.manage`, `platform.custom_field.manage`, `platform.audit.read`, `platform.file.read` and `platform.file.write`); nothing an operator does should outlive the grant without a school member seeing it.
 - **Whoever adds a password-change route:** in the same transaction, mark the account's unused password-setup links used (or lock the account row first), so a link in flight cannot set a second password.
-- **Task 12 (events and jobs):**
-  - A cleanup job for `platform.sign_in_throttle`.
-  - Consider the per-address sign-in limit with it.
+- **Every later module that uses events or jobs:**
+  - A handler or job writes only through the `ctx` it is given, and awaits every `TenantDb.run` it starts. Work under another context, or work left running when the handler returns, is not part of the delivery (see Known gaps, Task 12).
+  - When a job must exist if and only if a change is saved, publish an event in the change's transaction and enqueue the job from that event's handler. `Jobs.enqueue` called outside a handler is its own transaction.
+  - Handler and job names share one registry. `event-dispatcher`, `job-runner`, `sign-in-throttle-cleanup` and `null` are reserved.
+  - A handler removed or renamed in a release leaves its earlier events undispatched. Retire a handler only with a data step for its open events.
+- **Hosting phase (worker):** run `apps/api`'s `worker` script's node command as the process itself, not through `npm run` or `pnpm run`, which end it on SIGTERM with no drain. Give it a stop grace period above 270 s (a 2-minute run limit plus a 150 s statement limit).
 - **Task 13 (files):** uploads need a reviewed, route-only exception to the JSON-only body rule.
 - **Every later module that stores custom values (Phase 1 persons first):**
   - Store them only through the encrypting path (`CustomFields.prepare`, then `applyChange` in the write's transaction). Never store the result of `CustomFields.validate`: it returns sensitive values in plain text.
@@ -106,7 +110,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (13 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (14 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -255,6 +259,44 @@ expect(rows).toEqual([]);
 - **Task 11: operators under a support grant may create and change campuses and custom fields.** These are on their Task 10 list, and the audit log records them as `operator:<id>`. Commit `4c24ed5`.
 - **Task 11: every route refuses a JSON body nested deeper than 32 levels,** with 400. Before this, a body about 2,000 levels deep crashed any route with a 500, including sign-in. Alternative: a higher limit. Commit `4c24ed5`.
 
+- **Task 12: our own job queue, not pg-boss.**
+  - Jobs live in the school-owned table `platform.job`, with row security and the audit trigger.
+  - pg-boss keeps its queue in global tables with no audit trigger, and its connections set no actor, so the table-rules test refuses it. The design prefers a PostgreSQL-backed queue.
+  - Alternative: pg-boss, plus an exception in the table-rules test, which only Ali can allow.
+  - Commit `47fe488`.
+- **Task 12: each event handler and each job runs exactly once, by construction.**
+  - The runner opens a transaction for the handler's context and makes it that context's "ambient" transaction. Every `TenantDb.run` the handler makes with the same context joins it through a savepoint.
+  - The delivery row (or the job's done status) is written in that same transaction, so the handler's changes and the record that it ran commit together or not at all.
+  - A context that was ever ambient can never open a transaction of its own again. Runs that overlap, or a run still open when its parent ends, make the whole transaction fail.
+  - HTTP requests never get an ambient transaction.
+  - Alternatives:
+    - at-least-once delivery, marked after success, with every handler idempotent;
+    - an explicit transaction parameter on handlers and on services.
+  - Commit `47fe488`.
+- **Task 12: an event's subscribers are fixed when it is published.**
+  - The event records the handler names subscribed in the publishing process. It counts as dispatched once each of them has a delivery row.
+  - A handler added later does not receive earlier events. A worker that lacks one of the handlers delivers the others and leaves the event.
+  - There is no delivery order.
+  - Alternative: whatever handlers the worker has, which loses events silently while a release rolls out.
+  - Commit `47fe488`.
+- **Task 12: limits.**
+  - Each handler or job run has 2 minutes; past that it rolls back and counts as a failure with code `timeout`.
+  - Runner transactions end a statement after 150 s and an idle transaction after 150 s.
+  - A delivery waits at most 5 s for another dispatcher's hold on the same event, then skips the event for that tick with no failure counted.
+  - Events get 10 attempts and jobs 3, with a backoff of 30 s doubling up to 1 hour.
+  - A job claim lasts 5 minutes.
+  - Stored and logged failure codes are only a database error code, a Node error code or our own codes, and anything else becomes a class name or `unknown`, so messages and personal data never reach them.
+  - Commit `47fe488`.
+- **Task 12: `pnpm api` builds with SWC and runs the compiled code.** The old runner (tsx) emits no decorator metadata, so the worker could not start. The `apps/api` `worker` script runs the built code without rebuilding, for production. Alternatives: a separate script for the worker only, or a hand-wired worker. Commit `47fe488`.
+- **Task 12: stale sign-in throttle rows are cleared by a database function the app may call,** `app_api.delete_stale_sign_in_throttle()`.
+  - It takes no time argument and uses the database's own clock, so app code cannot clear a lockout early.
+  - It deletes only rows with no failure in the last 15 minutes and no lock still on.
+  - The worker runs it at start and then hourly.
+  - The app role still deletes from no table. The pinned `app_api` list test gains this function in its own commit.
+  - Alternative: a DELETE grant on the table, which the table-rules test refuses for global tables.
+  - Commit `88c97f2`.
+- **Task 12: migrations are `0015_events.sql` and `0016_sign_in_throttle_cleanup.sql`** (the plan said `0012`, which is taken). Commits `47fe488`, `88c97f2`.
+
 ## Waiting on Ali
 
 Nothing. Under operating rule 2, decisions go to "Decided for Ali, to confirm" instead.
@@ -364,6 +406,7 @@ Task 5A:
 - Response timing was checked as the same steps and one password check on every refusal path, not by measuring time.
 - Single sign-on was tested only against a local mock provider written from the OpenID Connect specifications: not verified against the live vendor (Microsoft Entra ID, Google).
 - The pool wait limit's test uses a 200 ms limit with a 2 s margin; it passed 20 of 20 runs under load here, but a very slow CI machine is where it would fail first.
+- The worker's stop on SIGTERM (finish the work in hand, start nothing new, exit 0) was checked with `docker kill --signal SIGTERM` on a Linux container, not under a real orchestrator. On Windows, SIGTERM ends the process at once, with no drain.
 
 ## Known gaps
 
@@ -408,8 +451,8 @@ From Ali's answer to question 1 and his follow-ups:
 
 - Sign-in success, failure and lockout are not recorded as security events yet. They are not row changes, so neither audit log holds them. A later task adds a security event log.
 - One custom domain per school: `custom_domain` is a single column on `platform.institution` (Task 4). Several domains per school would need a separate table later. (Ali's follow-up 3)
-- The sign-in throttle keeps one row per distinct email ever submitted, including emails with no account, so it grows. It stores only a SHA-256 of each email, never the address. It needs a cleanup job once jobs exist (Task 12).
-- The sign-in routes have no request limit per network address. Anyone can add throttle rows by submitting random emails, and can lock a real person out for 15 minutes by failing five times with their email. Task 12's cleanup job handles the growth. A per-address request limit on the sign-in routes should come with that job or in the first hardening pass.
+- The sign-in throttle keeps one row per distinct email ever submitted, including emails with no account. It stores only a SHA-256 of each email, never the address. Since Task 12 the worker deletes stale rows hourly, so it no longer grows without limit.
+- The sign-in routes have no request limit per network address. Anyone can add throttle rows by submitting random emails, and can lock a real person out for 15 minutes by failing five times with their email. Task 12's cleanup handles the growth. A per-address request limit on the sign-in routes is still missing: first hardening pass.
 - The throttle's email hash has no key, so someone holding a copy of the table could test a list of guessed addresses against it. A keyed hash (HMAC with a server secret, after Task 6 adds keys) would close that; decide in the same hardening pass.
 
 Deferred small findings from Task 5 review:
@@ -508,3 +551,20 @@ Deferred small findings from Task 11 review:
   - a stale header comment in `custom-fields-database.int.spec.ts`;
   - the `customValue` description does not say that a value that is not an option answers 400;
   - two tests hold invisible characters as literal text instead of escapes.
+
+Deferred findings from Task 12 review:
+
+- **No alert** when an event stops after 10 attempts or a job fails for good. Both stay visible in their tables, but nobody is told.
+- **No retention.** Outbox events, delivery rows and jobs, and their audit rows, are kept for ever.
+- **Idle cost per school.** Each worker tick runs about three short transactions per school, even with no work. Fine for a few schools; revisit before many.
+- **Work a handler does not wait for.** If a handler returns while a `TenantDb.run` it started is still open, that run's first writes commit with the delivery. Natural fix, in line with the rest: the runner refuses to commit while a joined run is open.
+- **Writes under another context.** A handler that writes under a context other than its own makes a separate transaction, outside the delivery.
+- **A statement queued just before a runner transaction closes** can still reach the connection after COMMIT or ROLLBACK. Row security refused it in both probes, so school tables are safe; a global-table write would not have that guard.
+- **A job that lost its claim** to another runner is recorded as one failed attempt, with a false warning. It does not run twice.
+- **Test and naming gaps:**
+  - no test pins the closing flag on the commit path;
+  - the refusals of a broken runner transaction are plain errors, recorded with code `Error`;
+  - two equivalent mutants survive in the claim-lost branch.
+- **During a release roll-back**, an old worker keeps a list of the events it reported as missing a handler. The list only grows, and it is sent with each school's query on each tick.
+- **`pnpm api` deletes and rebuilds `dist` when it starts,** so running it while a server runs from `dist` rebuilds under that server.
+- **A handler that runs about 2 minutes and then starts a long statement** can hold its transaction for about 270 s, still under the 5-minute job claim.
