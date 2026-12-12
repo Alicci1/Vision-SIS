@@ -405,9 +405,9 @@ it('blind index is stable per institution and differs across institutions', asyn
 - Produces: `POST /api/v1/support-grants { operatorEmail, hours }` (needs `platform.institution.manage`, `hours` from 1 to 72) and `DELETE /api/v1/support-grants/:id`.
 - An operator account with an unexpired, unrevoked grant may sign in at that institution's address. Its context has `supportGrantId` and actor `operator:<accountId>`. Without a grant, an operator gets the same 401 as a non-member.
 
-- [ ] **Step 1: Write the failing tests:** the command produces an institution an admin can sign in to; an operator without a grant gets 401; with a grant, 200 and audited changes carry `operator:<id>`; an expired or revoked grant gives 401; `hours: 73` gives 400.
-- [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
-- [ ] **Step 5: Commit.** `feat: operator tier with time-limited support grants`
+- [x] **Step 1: Write the failing tests:** the command produces an institution an admin can sign in to; an operator without a grant gets 401; with a grant, 200 and audited changes carry `operator:<id>`; an expired or revoked grant gives 401; `hours: 73` gives 400.
+- [x] **Step 2: Run.** Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
+- [x] **Step 5: Commit.** `feat: operator tier with time-limited support grants`
 
 ### Task 11: Custom fields
 

@@ -8,8 +8,8 @@ This file is how a new session picks up the work. Trust the repository over this
 - **Models:** implementer subagents on Sonnet; Opus for tasks that touch tenancy, sign-in, permissions, encryption, the ledger or the sync engine. Every reviewer subagent on Fable.
 - **Current phase:** 0. Foundation
 - **Current plan:** `docs/superpowers/plans/2026-12-10-visionsis-phase-0-foundation-plan.md`
-- **Last finished task:** Phase 0, Task 9: Permissions, roles and scope (commits `a9c9c7e`, `e82b0e4`)
-- **Next task:** Phase 0, Task 10: Operator tier and support grants
+- **Last finished task:** Phase 0, Task 10: Operator tier and support grants (commit `e8031a6`)
+- **Next task:** Phase 0, Task 11: Custom fields
 
 ## Operating rules (from Ali, 2026-12-10)
 
@@ -56,6 +56,7 @@ One line per finished task: task, commit, tests passed and failed at the full ch
 - Phase 0 Task 7, multi-factor sign-in: `5abf85d`; unit 216 passed, 0 failed; int 416 passed, 0 failed; 3 review rounds (the first review found a critical burst-guessing flaw, also present in Task 5's password sign-in; both fixed).
 - Phase 0 Task 8, single sign-on per institution: `055ec46`; unit 272 passed, 0 failed; int 481 passed, 0 failed; 2 review rounds.
 - Phase 0 Task 9, permissions, roles and scope: `a9c9c7e` (feature), `e82b0e4` (test titles and comments reworded by decision); unit 288 passed, 0 failed; int 570 passed, 0 failed; 2 review rounds.
+- Phase 0 Task 10, operator tier and support grants: `e8031a6`; unit 383 passed, 0 failed; int 660 passed, 0 failed; 2 review rounds.
 
 ## Blocked tasks
 
@@ -70,21 +71,16 @@ Things an earlier task or review left for a later task. Hand each to that task's
   - A search that must not create a key uses `(await crypto.forReading(id)).blindIndex(value)`.
   - Do not keep a cipher handle beyond one request or job: a kept handle acts as a key cache.
   - Values are bound to the school only, not to a field. The government-ID task should add a field or purpose to the bound data (format v2).
-- **School onboarding (Task 10 or the phase 1 setup work):** creating a school and storing its first encrypted secret cannot be one transaction; `forWriting` for a school still uncommitted fails with a foreign-key error. Decide there; see "Decided for Ali, to confirm" (Task 6 key creation).
 - **Any new sign-in path that checks a secret** goes through `SignInThrottleService.attempt` (the per-email lock and the gate of 4).
 - **Every later account-level change** (password change, a person's own multi-factor reset, email change) must require a password session: `session.auth_method = 'password'`, as the multi-factor routes do. A provider session answers 403 `password_session_required`.
 - **The task that adds the single sign-on provider setup screen:** validate the issuer host (refuse private and link-local addresses), cache discovery and signing keys per issuer for a few minutes, limit provider response sizes, and consider an allowed email domain per provider.
-- **Task 10 (operator tier), from Task 9:** run `seedStarterRoles` once, in the transaction that creates the school, and assign the first administrator there: a school with no role manager refuses every guarded role change. Operators are not members, so the last-manager guard does not count them.
 - **Every later task that suspends or archives a membership, disables an account, archives a campus, or changes an assignment's scope:** go through `keepingRoleManager` so a school never loses its last role manager. The guard does not yet treat a disabled account as a non-holder.
 - **Every later phase that adds permission keys:** append them to `PERMISSIONS`; the test that pins the Phase 0 key list (`access-mfa.int.spec.ts`, "defines the Phase 0 keys") must then be extended, which is plan-mandated, not a weakened test. Decide how the new keys reach each school's existing "Institution administrator" role (see "Decided for Ali").
 - **The phases that add department and program tables:** add the foreign-key column to `role_assignment`, lift the `scope_not_available` refusal in the API and the database check, and make `Access.can` match that scope.
-- **Task 10 (operator tier), multi-factor reset:** build it as an owner-owned database function (`app_api`), which the account trigger lets through; it clears `mfa_secret_enc`, `mfa_enrolled_at` and `mfa_last_step` and must end the account's sessions (`end_account_sessions`).
-- **Task 10 (operator tier):**
-  - Store accounts with the same normalised email sign-in uses.
-  - Refuse a custom domain under the base domain.
-  - Brand `SupportGrantId`.
-  - Every writer, the superuser included, sets an actor.
-  - Operators read `audit.global_change_log`.
+- **Whoever adds a custom-domain setting:** refuse a custom domain under the base domain.
+- **Whoever adds read routes that operators can reach under a grant:** log those reads, and show each grant's first and last use on the grant list, so "every action under a grant is logged" covers reads as well as writes.
+- **Whoever adds campus, custom-field or file write routes:** judge each one for operators under a grant (they hold `platform.campus.manage`, `platform.custom_field.manage`, `platform.audit.read`, `platform.file.read` and `platform.file.write`); nothing an operator does should outlive the grant without a school member seeing it.
+- **Whoever adds a password-change route:** in the same transaction, mark the account's unused password-setup links used (or lock the account row first), so a link in flight cannot set a second password.
 - **Task 12 (events and jobs):**
   - A cleanup job for `platform.sign_in_throttle`.
   - Consider the per-address sign-in limit with it.
@@ -105,7 +101,7 @@ From the build order in section 10 of the architecture design.
 
 | Phase | Name | State | Tag |
 | --- | --- | --- | --- |
-| 0 | Foundation | building (11 of 18 tasks done; Tasks 5A and 5B added) | |
+| 0 | Foundation | building (12 of 18 tasks done; Tasks 5A and 5B added) | |
 | 1 | People and setup | not started | |
 | 2 | Catalog and enrollment | not started | |
 | 3 | Import engine, first version | not started | |
@@ -223,6 +219,13 @@ expect(rows).toEqual([]);
 - **Task 9: a school cannot remove its last role manager.** Removing the key, archiving the role or archiving the assignment that would leave no live school-wide holder of `platform.role.manage` answers 409 `last_role_manager`. Alternative: allow it and recover with an operator. Commit `a9c9c7e`.
 - **Task 9: role names are unique ignoring case,** normalised to Unicode NFC; blank-looking names and names with invisible format characters are refused. Alternative: case-sensitive names. Commit `a9c9c7e`.
 - **Task 9: permission keys added by later phases do not reach existing schools on their own.** The starter "Institution administrator" role gets the keys that exist when the school is created. Each later phase must decide whether to add its keys to existing administrator roles (a data step) or leave it to each school. Commit `a9c9c7e`.
+
+- **Task 10: under a support grant an operator holds a fixed short list of permissions,** `OPERATOR_PERMISSION_KEYS`: campus management, custom-field management, audit reading, and file reading and writing. Operators cannot manage roles, grants or integrations, so they cannot lock out the administrator or leave credentials behind. Keys added by later phases are denied to operators unless added to the list. Alternatives: every permission (the first ruling, dropped after review showed an operator could lock the administrator out), or a role the administrator chooses per grant. Commit `e8031a6`.
+- **Task 10: operator sessions always need multi-factor,** and an operator with no grant gets the same refusal as a non-member. A revoked or expired grant ends the operator's access on the next request. Commit `e8031a6`.
+- **Task 10: a grant stays live if the administrator who approved it is later suspended.** Alternative: end grants approved by a suspended member. Commit `e8031a6`.
+- **Task 10: schools are created from the command line by operators** (`pnpm api operator:create-institution`), running as the database owner so the web app gains no power over global tables. New schools start with locale `en-US` and currency `USD` (the command has no flags for them). An administrator email that already has an account reuses it; if that account has a password, no setup link is printed. An operator account cannot be made a school's administrator. Commit `e8031a6`.
+- **Task 10: password-setup links are single-use, last 24 hours, and stop working once the account has a password.** Issuing a new link (`pnpm api operator:issue-password-link`) ends the older ones. Commit `e8031a6`.
+- **Task 10: a person's second factor is reset by an operator command** (`pnpm api operator:reset-mfa`), which also ends all their sessions. Operators read the global audit log with `pnpm api operator:global-audit`. There is no command yet to create operator accounts. Commit `e8031a6`.
 
 ## Waiting on Ali
 
@@ -449,3 +452,13 @@ Deferred small findings from Task 9 review:
 - The seed matches starter roles by name: a school that renamed a starter role gets it back if the seed runs again (it runs once, at school creation).
 - `AuthGuard` and the permission guard read in two transactions: a role granting the route's key and requiring multi-factor, assigned in the milliseconds between them, lets one request through unverified.
 - Listing a role's assignments has no limit; a `__proto__` or `constructor` property in a request body is dropped silently by the validation pipe instead of refused; `setMfaRequired` in the test helpers keeps a boolean flag; `platform/access` and `platform/auth` import each other at folder level (no file cycle).
+
+Deferred small findings from Task 10 review:
+
+- No command creates operator accounts; tests make them with SQL. An account can still be both an operator and a member if made so by SQL or flagged later; a database rule would close it.
+- Password setup has no per-address limit (the token is 256 bits). The password policy still accepts some invisible characters (braille blank, combining marks, variation selectors, private-use).
+- The command line still accepts emails in full-width letters, names of only Hangul fillers, and slugs such as `static`, `cdn`, `auth`, `login`, `support`, `status`; time zones are stored as Node's ICU names them (`Asia/Calcutta`).
+- The master-key check trusts the first school key it finds: after a first school made under a wrong key, the right key would be refused. There is nothing to check against for the very first school.
+- Issuing a link and using one lock rows in opposite orders, which can end the command with "deadlock detected" (nothing half-done). A password change committing while a link is in use is not seen by the link's check.
+- The new school's key is audited as `system:crypto`, not `system:create-institution`. The grant list has no paging. The app role can still update any row of the global `platform.institution` table; revoke it in the hardening pass if nothing needs it.
+- Test gaps: the `operator:<id>` actor on school tables is not pinned through a request; the link-use rule "no password yet" lost its pin in the last change; no test applies migration 0013 over existing sessions; `operator-cli.int.spec.ts` is 307 lines; one unit test imports a deep NestJS path.
