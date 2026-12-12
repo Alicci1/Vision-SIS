@@ -5,6 +5,8 @@ coverage/
 .env.*
 !.env.example
 *.log
+# The local file store's default directory (FILE_STORE_DIR), wherever the API starts.
+.data/
 .DS_Store
 playwright-report/
 test-results/

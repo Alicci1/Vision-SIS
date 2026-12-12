@@ -14,6 +14,7 @@ const supportGrantIdSchema = z.uuid().brand<'SupportGrantId'>();
 const customFieldIdSchema = z.uuid().brand<'CustomFieldId'>();
 const outboxEventIdSchema = z.uuid().brand<'OutboxEventId'>();
 const jobIdSchema = z.uuid().brand<'JobId'>();
+const fileIdSchema = z.uuid().brand<'FileId'>();
 
 /** The id of an institution. Only parseInstitutionId produces one. */
 export type InstitutionId = z.infer<typeof institutionIdSchema>;
@@ -42,6 +43,8 @@ export type CustomFieldId = z.infer<typeof customFieldIdSchema>;
 export type OutboxEventId = z.infer<typeof outboxEventIdSchema>;
 /** The id of a background job. Only parseJobId produces one. */
 export type JobId = z.infer<typeof jobIdSchema>;
+/** The id of a stored file. Only parseFileId produces one. */
+export type FileId = z.infer<typeof fileIdSchema>;
 
 function parseUuid<S extends z.ZodType>(schema: S, value: unknown, label: string): z.output<S> {
   const result = schema.safeParse(value);
@@ -115,6 +118,11 @@ export function parseOutboxEventId(value: unknown): OutboxEventId {
 /** Checks that value is a UUID and brands it as a job id. Throws otherwise. */
 export function parseJobId(value: unknown): JobId {
   return parseUuid(jobIdSchema, value, 'job id');
+}
+
+/** Checks that value is a UUID and brands it as a file id. Throws otherwise. */
+export function parseFileId(value: unknown): FileId {
+  return parseUuid(fileIdSchema, value, 'file id');
 }
 
 /** True when value is a UUID as the id parsers accept it. For request validation, so it never disagrees with them. */

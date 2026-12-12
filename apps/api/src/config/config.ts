@@ -8,6 +8,8 @@ const FLAG_VALUES = ['true', 'false'] as const;
 // unnamed, so a deployment that forgets NODE_ENV cannot turn it on.
 const INSECURE_ISSUER_ENVIRONMENTS: readonly string[] = ['test', 'development'];
 const DEFAULT_BASE_DOMAIN = 'test.local';
+// Relative to the directory the API starts in. .gitignore ignores every .data directory.
+const DEFAULT_FILE_STORE_DIR = '.data/files';
 const DEFAULT_PORT = 3000;
 const MIN_PORT = 1;
 const MAX_PORT = 65_535;
@@ -55,9 +57,16 @@ const baseSchema = z.object({
   PORT: port,
   VISIONSIS_MASTER_KEY: masterKey,
   FILE_STORE: z.enum(FILE_STORES).default('local'),
+  /** Where the local file store keeps files. Read only when FILE_STORE is local. */
+  FILE_STORE_DIR: z.preprocess(emptyAsUnset, z.string().min(1).default(DEFAULT_FILE_STORE_DIR)),
+  /** The S3 store's endpoint; the AWS endpoint of S3_REGION when unset. */
   S3_ENDPOINT: optionalText,
+  /** Needed when FILE_STORE is s3. */
   S3_BUCKET: optionalText,
+  /** Needed when FILE_STORE is s3. */
   S3_REGION: optionalText,
+  /** Addresses the bucket in the path rather than the host name, as most S3-compatible servers need. */
+  S3_FORCE_PATH_STYLE: flag,
   /** Read only to decide whether OIDC_ALLOW_INSECURE_ISSUER may be on. */
   NODE_ENV: optionalText,
   /**
@@ -68,6 +77,13 @@ const baseSchema = z.object({
 });
 
 const configSchema = baseSchema.superRefine((config, ctx) => {
+  if (config.FILE_STORE === 's3') {
+    for (const name of ['S3_BUCKET', 'S3_REGION'] as const) {
+      if (config[name] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [name], message: 'is needed when FILE_STORE is s3' });
+      }
+    }
+  }
   if (
     config.OIDC_ALLOW_INSECURE_ISSUER &&
     !INSECURE_ISSUER_ENVIRONMENTS.includes(config.NODE_ENV ?? '')

@@ -21,3 +21,19 @@ export class TestClock extends Clock {
     this.current += milliseconds;
   }
 }
+
+/**
+ * A clock that follows the system clock, for tests against a server that keeps real time, such as an S3 store checking
+ * a presigned URL's lifetime. A test can still move it forward.
+ */
+export class RealTimeClock extends TestClock {
+  private offset = 0;
+
+  override now(): Date {
+    return new Date(Date.now() + this.offset);
+  }
+
+  override advance(milliseconds: number): void {
+    this.offset += milliseconds;
+  }
+}

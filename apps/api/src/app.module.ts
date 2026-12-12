@@ -16,6 +16,7 @@ import { CryptoModule } from './platform/crypto/crypto.module';
 import { CustomFieldsModule } from './platform/custom-fields/custom-fields.module';
 import { DbModule } from './platform/db/db.module';
 import { EventsModule } from './platform/events/events.module';
+import { FilesModule } from './platform/files/files.module';
 import { ErrorFilter } from './platform/http/error.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
 import { JobsModule } from './platform/jobs/jobs.module';
@@ -51,6 +52,7 @@ export class AppModule {
         CustomFieldsModule,
         CampusModule,
         OperatorModule,
+        FilesModule.forRoot(config),
       ],
       providers: [
         { provide: APP_FILTER, useClass: ErrorFilter },

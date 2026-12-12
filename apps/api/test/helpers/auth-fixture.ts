@@ -9,7 +9,13 @@ import { createDatabase } from '../../src/platform/db/pool';
 import { SystemDb } from '../../src/platform/db/system-db';
 import { TenantDb } from '../../src/platform/db/tenant-db';
 import type { Database } from '../../src/platform/db/types';
-import { overrideProvider, startTestApp, testConfig, type TestApp } from './app';
+import {
+  overrideProvider,
+  startTestApp,
+  testConfig,
+  type ProviderOverride,
+  type TestApp,
+} from './app';
 import { TestClock } from './clock';
 import { CountingPasswordHasher } from './counting-password-hasher';
 import { CountingTotpChecker } from './counting-totp-checker';
@@ -50,6 +56,10 @@ export interface AuthFixture {
 export interface AuthFixtureOptions {
   /** Environment variables added to the test configuration, such as OIDC_ALLOW_INSECURE_ISSUER. */
   readonly env?: EnvSource;
+  /** The app's clock. A TestClock standing at TEST_START when absent. */
+  readonly clock?: TestClock;
+  /** Further providers replaced for this app, such as the S3 client of a test store. */
+  readonly overrides?: readonly ProviderOverride[];
 }
 
 async function closeAll(databases: readonly Database[], testDb: TestDb): Promise<void> {
@@ -83,7 +93,7 @@ export async function startAuthFixture(
     const cci = await seedInstitution(systemDb, { slug: 'cci', name: 'CCI' });
     const oak = await seedInstitution(systemDb, { slug: 'oak', name: 'Oak Academy' });
     const hasher = new CountingPasswordHasher(await Argon2PasswordHasher.create());
-    const clock = new TestClock();
+    const clock = options.clock ?? new TestClock();
     const totp = new CountingTotpChecker();
     const config = testConfig(testDb, options.env);
     const app = await startTestApp({
@@ -93,6 +103,7 @@ export async function startAuthFixture(
         overrideProvider(Clock, clock),
         overrideProvider(PasswordHasher, hasher),
         overrideProvider(TotpChecker, totp),
+        ...(options.overrides ?? []),
       ],
     });
     return {

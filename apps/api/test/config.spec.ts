@@ -43,6 +43,48 @@ describe('loadConfig', () => {
   });
 });
 
+describe('file store settings', () => {
+  const S3: EnvSource = {
+    ...REQUIRED,
+    FILE_STORE: 's3',
+    S3_BUCKET: 'files',
+    S3_REGION: 'us-west-2',
+  };
+
+  it('keeps files in a local directory under .data by default, which git ignores', () => {
+    expect(loadConfig(REQUIRED)).toMatchObject({
+      FILE_STORE: 'local',
+      FILE_STORE_DIR: '.data/files',
+      S3_FORCE_PATH_STYLE: false,
+    });
+    expect(loadConfig({ ...REQUIRED, FILE_STORE_DIR: '' }).FILE_STORE_DIR).toBe('.data/files');
+    expect(loadConfig({ ...REQUIRED, FILE_STORE_DIR: '/srv/files' }).FILE_STORE_DIR).toBe(
+      '/srv/files',
+    );
+  });
+
+  it('reads the S3 settings, the endpoint optional', () => {
+    expect(loadConfig(S3)).toMatchObject({
+      FILE_STORE: 's3',
+      S3_BUCKET: 'files',
+      S3_REGION: 'us-west-2',
+    });
+    expect(loadConfig(S3).S3_ENDPOINT).toBeUndefined();
+    expect(loadConfig({ ...S3, S3_ENDPOINT: 'http://127.0.0.1:8333' }).S3_ENDPOINT).toBe(
+      'http://127.0.0.1:8333',
+    );
+    expect(loadConfig({ ...S3, S3_FORCE_PATH_STYLE: 'true' }).S3_FORCE_PATH_STYLE).toBe(true);
+  });
+
+  it.each(['S3_BUCKET', 'S3_REGION'])('needs %s for the S3 store', (name) => {
+    expect(() => loadConfig({ ...S3, [name]: '' })).toThrow(new RegExp(name));
+  });
+
+  it.each(['yes', 'TRUE'])('refuses S3_FORCE_PATH_STYLE %j', (value) => {
+    expect(() => loadConfig({ ...S3, S3_FORCE_PATH_STYLE: value })).toThrow(/S3_FORCE_PATH_STYLE/);
+  });
+});
+
 describe('OIDC_ALLOW_INSECURE_ISSUER', () => {
   it('is off unless set', () => {
     expect(loadConfig(REQUIRED).OIDC_ALLOW_INSECURE_ISSUER).toBe(false);

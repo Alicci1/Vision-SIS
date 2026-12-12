@@ -104,6 +104,22 @@ export interface PlatformEventDelivery {
   institution_id: string;
 }
 
+export interface PlatformFileObject {
+  archived_at: Timestamp | null;
+  campus_id: string | null;
+  content_type: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  institution_id: string;
+  name: string;
+  owner_id: string;
+  owner_type: string;
+  sha256: string | null;
+  size_bytes: Int8 | null;
+  status: Generated<string>;
+  uploaded_by: string | null;
+}
+
 export interface PlatformInstitution {
   branding: Generated<Json>;
   created_at: Generated<Timestamp>;
@@ -253,6 +269,7 @@ export interface DB {
   "platform.campus": PlatformCampus;
   "platform.custom_field_definition": PlatformCustomFieldDefinition;
   "platform.event_delivery": PlatformEventDelivery;
+  "platform.file_object": PlatformFileObject;
   "platform.institution": PlatformInstitution;
   "platform.institution_key": PlatformInstitutionKey;
   "platform.job": PlatformJob;

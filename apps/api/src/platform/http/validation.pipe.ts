@@ -40,17 +40,27 @@ class ApiValidationPipe extends ValidationPipe {
   }
 }
 
+/** Settings of a validation pipe beyond the global one's. */
+export interface ValidationPipeOptions {
+  /**
+   * Validates the values of custom parameter decorators too, such as UploadHeaders. Only for a pipe passed to such a
+   * decorator: the global pipe leaves them alone.
+   */
+  readonly customDecorators?: boolean;
+}
+
 /**
  * Validates every request against its request class before the handler runs. A property the class does not
  * declare is rejected, not dropped, so a misspelt or unexpected field is never silently ignored.
  * class-transformer builds the request class by calling its constructor with no arguments and then copying the
  * request's properties, so a request class's constructor may only assign its parameters to its properties.
  */
-export function createValidationPipe(): ValidationPipe {
+export function createValidationPipe(options: ValidationPipeOptions = {}): ValidationPipe {
   return new ApiValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,
+    validateCustomDecorators: options.customDecorators ?? false,
     exceptionFactory: validationFailed,
   });
 }

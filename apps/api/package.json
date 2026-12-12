@@ -9,6 +9,9 @@
     "worker": "node --enable-source-maps --env-file-if-exists=../../.env dist/cli/main.js worker"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/lib-storage": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
