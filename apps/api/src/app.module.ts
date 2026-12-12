@@ -12,10 +12,12 @@ import { AuthModule } from './platform/auth/auth.module';
 import { OidcSettings, OidcSettingsModule } from './platform/auth/oidc-settings';
 import { ClockModule } from './platform/clock/clock.module';
 import { CryptoModule } from './platform/crypto/crypto.module';
+import { CustomFieldsModule } from './platform/custom-fields/custom-fields.module';
 import { DbModule } from './platform/db/db.module';
 import { ErrorFilter } from './platform/http/error.filter';
 import { createValidationPipe } from './platform/http/validation.pipe';
 import { OperatorModule } from './platform/operator/operator.module';
+import { CampusModule } from './platform/tenancy/campus.module';
 import { TenancyModule } from './platform/tenancy/tenancy.module';
 
 /** Every route is served under this prefix. */
@@ -40,6 +42,8 @@ export class AppModule {
         OidcSettingsModule.forRoot(new OidcSettings(config.OIDC_ALLOW_INSECURE_ISSUER)),
         AuthModule,
         RolesModule,
+        CustomFieldsModule,
+        CampusModule,
         OperatorModule,
       ],
       providers: [

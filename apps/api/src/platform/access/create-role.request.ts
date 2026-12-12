@@ -1,13 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { buildMessage, IsBoolean, ValidateBy, ValidateIf } from 'class-validator';
+import { NormalizeToNfc } from '../http/display-name';
 import { IsUuid } from '../http/is-uuid';
 import { PERMISSIONS } from './permissions';
-import {
-  IsPermissionKeyList,
-  IsRoleName,
-  MAX_ROLE_NAME_LENGTH,
-  NormalizeToNfc,
-} from './role-fields';
+import { IsPermissionKeyList, IsRoleName, MAX_ROLE_NAME_LENGTH } from './role-fields';
 
 /** True when the request is a copy: copyFromRoleId is given, so requiresMfa and permissions come from the source. */
 function isCopy(request: CreateRoleRequest): boolean {

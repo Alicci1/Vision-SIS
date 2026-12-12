@@ -82,6 +82,20 @@ export interface PlatformCampus {
   time_zone: string;
 }
 
+export interface PlatformCustomFieldDefinition {
+  archived_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  data_type: string;
+  entity_type: string;
+  id: Generated<string>;
+  institution_id: string;
+  key: string;
+  label: string;
+  options: Json | null;
+  required: Generated<boolean>;
+  sensitive: Generated<boolean>;
+}
+
 export interface PlatformInstitution {
   branding: Generated<Json>;
   created_at: Generated<Timestamp>;
@@ -201,6 +215,7 @@ export interface DB {
   "audit.global_change_log": AuditGlobalChangeLog;
   "platform.account": PlatformAccount;
   "platform.campus": PlatformCampus;
+  "platform.custom_field_definition": PlatformCustomFieldDefinition;
   "platform.institution": PlatformInstitution;
   "platform.institution_key": PlatformInstitutionKey;
   "platform.membership": PlatformMembership;

@@ -40,6 +40,18 @@ export async function loggedChanges(
   return z.array(loggedChangeSchema).parse(rows);
 }
 
+/**
+ * Every entry of the log as stored, every table's, as one text, to search for a value that must be nowhere in it. Read
+ * through the superuser connection, which row security does not filter.
+ */
+export async function wholeLogText(adminUrl: string, log: AuditLog): Promise<string> {
+  const { rows } = await query(
+    adminUrl,
+    `select coalesce(string_agg(to_jsonb(e)::text, E'\\n' order by seq), '') as text from ${log} e`,
+  );
+  return z.object({ text: z.string() }).parse(rows[0]).text;
+}
+
 /** How many entries the log holds for each of the given tables, in the order given. */
 export async function countLogged(
   adminUrl: string,

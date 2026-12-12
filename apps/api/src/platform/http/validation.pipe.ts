@@ -1,5 +1,6 @@
 import { HttpStatus, ValidationPipe, type ValidationError } from '@nestjs/common';
 import { ApiError, ErrorResponse } from './error-response';
+import { keepRawRecords } from './raw-record';
 
 function collectFields(
   errors: readonly ValidationError[],
@@ -31,6 +32,14 @@ function validationFailed(errors: ValidationError[]): ApiError {
   );
 }
 
+/** Nest's validation pipe, which keeps the raw records of a request (see raw-record.ts) before it strips prototype keys. */
+class ApiValidationPipe extends ValidationPipe {
+  protected override stripProtoKeys(value: unknown): void {
+    keepRawRecords(value);
+    super.stripProtoKeys(value);
+  }
+}
+
 /**
  * Validates every request against its request class before the handler runs. A property the class does not
  * declare is rejected, not dropped, so a misspelt or unexpected field is never silently ignored.
@@ -38,7 +47,7 @@ function validationFailed(errors: ValidationError[]): ApiError {
  * request's properties, so a request class's constructor may only assign its parameters to its properties.
  */
 export function createValidationPipe(): ValidationPipe {
-  return new ValidationPipe({
+  return new ApiValidationPipe({
     whitelist: true,
     forbidNonWhitelisted: true,
     transform: true,

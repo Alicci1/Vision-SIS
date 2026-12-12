@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { UnsupportedMediaTypeException } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import express, { type Express } from 'express';
+import { limitJsonDepth } from './json-depth';
 
 const JSON_MEDIA_TYPE = 'application/json';
 const X_POWERED_BY = 'x-powered-by';
@@ -58,9 +59,13 @@ export class ApiHttpAdapter extends ExpressAdapter {
     this.setHttpServer(createServer({ requireHostHeader: false }, this.expressApp));
   }
 
-  /** JSON only: Nest's default also parses urlencoded bodies. */
+  /**
+   * JSON only: Nest's default also parses urlencoded bodies. A body nested deeper than MAX_JSON_DEPTH is refused as
+   * malformed (see json-depth.ts).
+   */
   override registerParserMiddleware(_prefix?: string, rawBody?: boolean): void {
     this.use(requireJsonBody);
     this.useBodyParser('json', rawBody ?? false);
+    this.use(limitJsonDepth);
   }
 }

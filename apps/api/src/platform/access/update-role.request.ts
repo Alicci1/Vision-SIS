@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, ValidateIf } from 'class-validator';
-import { IsRoleName, MAX_ROLE_NAME_LENGTH, NormalizeToNfc } from './role-fields';
+import { NormalizeToNfc } from '../http/display-name';
+import { IsRoleName, MAX_ROLE_NAME_LENGTH } from './role-fields';
 
 /** A change to a role: a new name, whether it requires multi-factor sign-in, or both. What is absent stays. */
 export class UpdateRoleRequest {
